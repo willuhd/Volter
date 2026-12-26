@@ -5,6 +5,7 @@
 //  Created by Will on 7/4/26.
 //
 
+import Foundation
 import SwiftUI
 
 @main
@@ -116,4 +117,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
     }
+}
+
+extension Notification.Name {
+    static let volterContentHeightChanged = Notification.Name("VolterContentHeightChanged")
 }
