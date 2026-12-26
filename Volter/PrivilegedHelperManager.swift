@@ -40,9 +40,6 @@ final class PrivilegedHelperManager {
         // 4. DerivedData fallback for Debug (xcodebuild without copy phase)
         // Try to locate via xcode derived data - search common location
         // This lets `xcodebuild -scheme Volter` work even before CopyFiles is added
-        let derived = "/Users/\(NSUserName())/Library/Developer/Xcode/DerivedData"
-        // We do a simple glob: find VolterHelper in DerivedData/Build/Products/Debug
-        // Avoid expensive search - just check Expected path
         if let derivedHelper = findDerivedHelper() { return derivedHelper }
         return nil
     }

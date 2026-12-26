@@ -142,6 +142,14 @@ struct ContentView: View {
         showingSettings ? 38 + settingsBodyHeight : 38 + mainBodyHeight
     }
 
+    private var headerSpacing: CGFloat {
+        #if arch(arm64)
+        return 8
+        #elseif arch(x86_64)
+        return 0
+        #endif
+    }
+
     static var defaultContentHeight: CGFloat {
         #if arch(arm64)
         return 82
@@ -153,7 +161,7 @@ struct ContentView: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .topLeading) {
-                HStack(spacing: 8) {
+                HStack(spacing: headerSpacing) {
                     if showingSettings {
                         aboutPanel
                             .transition(.opacity)
@@ -213,7 +221,7 @@ struct ContentView: View {
             refreshPowerPolicy()
             #if arch(arm64)
             refreshCoreParking()
-            refreshCPUStatus(force: true)
+            refreshCPUStatus()
             #endif
         }
         .onAppear {
@@ -574,7 +582,7 @@ struct ContentView: View {
                 coreParkingDisabled = actual
                 baseCoreParkingDisabled = actual
                 if actual {
-                    refreshCPUStatus(force: true)
+                    refreshCPUStatus()
                 }
             }
         }
@@ -586,16 +594,16 @@ struct ContentView: View {
             cpuTargets = baseCPUTargets
             expandedCPUType = nil
         } else {
-            refreshCPUStatus(force: true)
+            refreshCPUStatus()
         }
         powerError = nil
     }
 
-    private func refreshCPUStatus(force: Bool = false) {
+    private func refreshCPUStatus() {
         DispatchQueue.global(qos: .userInitiated).async {
             let domains = PowerManager.shared.readCPUStatus()
             DispatchQueue.main.async {
-                if !force && hasCPUChanges { return }
+                if hasCPUChanges { return }
                 cpuDomains = domains
                 var targets: [String: Int64] = [:]
                 for domain in domains {

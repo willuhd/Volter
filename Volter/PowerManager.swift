@@ -231,7 +231,6 @@ class PowerManager {
     }
 
     private func cpuDomainOnline(name: String, clusters: [CPUClusterInfo]) -> Bool? {
-        if readCoreParkingDisabled() == true { return true }
         if name.hasPrefix("MCPU") {
             let idx = Int(name.dropFirst(4)) ?? -1
             let mClusters = clusters.filter { $0.type == "M" }

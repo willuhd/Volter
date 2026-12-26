@@ -160,7 +160,6 @@ func cpuClusters() -> [CPUClusterInfo] {
 }
 
 func cpuDomainOnline(name: String, clusters: [CPUClusterInfo]) -> Bool? {
-    if readSuspendClusterPowerdown() == 1 { return true }
     if name.hasPrefix("MCPU") {
         let idx = Int(name.dropFirst(4)) ?? -1
         let mClusters = clusters.filter { $0.type == "M" }
@@ -382,9 +381,13 @@ func currentClusterPowerdownSuspended() -> Bool? {
 func platformStartup() {}
 
 func platformCleanup() {
-    _ = restoreAllCPUFixedFreq()
+    let restored = restoreAllCPUFixedFreq()
     if suspendClusterPowerdownChangedByVolter, let original = originalSuspendClusterPowerdown {
-        _ = setSuspendClusterPowerdown(original)
+        if restored || readSuspendClusterPowerdown() != 1 {
+            _ = setSuspendClusterPowerdown(original)
+        } else {
+            fputs("[helper] CPU restore failed; leaving core parking disabled\n", stderr)
+        }
     }
 }
 
