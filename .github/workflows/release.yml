@@ -8,10 +8,10 @@ name: Release DMG
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: "Version string used in the DMG filename"
+      minor:
+        description: "Minor version x for 0.x"
         required: true
-        default: "1.0"
+        default: "1"
 
 # This job only reads the repository and uploads a build artifact.
 permissions:
@@ -48,25 +48,23 @@ jobs:
           # is an ad-hoc signature -- no certificate involved, so there is
           # nothing that can expire or be revoked.
           #
-          # The Volter scheme builds the app target, which in turn builds
-          # VolterHelper and copies it into Contents/Resources.
-          #
-          # ARCHS is deliberately universal so the one DMG serves both Intel and
-          # Apple Silicon. Drop to ARCHS="arm64" for an Apple-Silicon-only,
-          # roughly half-length build.
+          # The Volter scheme builds the Apple Silicon app target, which in
+          # turn builds VolterHelper and copies it into Contents/Resources.
+          # The Intel build is a separate scheme (Volter Intel) with its own
+          # SMC/kext resources.
           xcodebuild \
             -project Volter.xcodeproj \
             -scheme Volter \
             -configuration Release \
             -derivedDataPath build \
-            ARCHS="arm64 x86_64" \
+            ARCHS="arm64" \
             ONLY_ACTIVE_ARCH=NO \
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="-" \
             CODE_SIGNING_ALLOWED=YES \
             CODE_SIGNING_REQUIRED=YES \
             DEVELOPMENT_TEAM= \
-            MARKETING_VERSION="${{ inputs.version }}" \
+            VOLTER_VERSION_MINOR="${{ inputs.minor }}" \
             build
 
       - name: Ad-hoc sign the app bundle and its helper
@@ -110,10 +108,11 @@ jobs:
       - name: Build DMG
         run: |
           set -euo pipefail
-          .github/release/make-dmg.sh "$APP" "Volter-${{ inputs.version }}.dmg"
+          VERSION="0.${{ inputs.minor }}"
+          .github/release/make-dmg.sh "$APP" "Volter-$VERSION.dmg"
 
           echo "--- image ---"
-          hdiutil imageinfo "Volter-${{ inputs.version }}.dmg" \
+          hdiutil imageinfo "Volter-$VERSION.dmg" \
             | grep -E "Format Description|Class Name|Total Bytes" || true
 
       - name: Upload DMG
