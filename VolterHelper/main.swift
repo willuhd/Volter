@@ -735,6 +735,10 @@ func setTurbo(enable: Bool) -> Bool {
 
 func setPowerLimit(plWatts: Int) -> Bool {
     if plWatts <= 0 { return true } // 0 means don't touch
+    guard plWatts >= 5 && plWatts <= 200 else {
+        fputs("[helper] power limit out of range: \(plWatts)W\n", stderr)
+        return false
+    }
     let p1 = plWatts * 8
     let p2 = plWatts * 8 // Volter currently sets PL1=PL2
     guard let ok = withIOConnection({ connect -> Bool in
@@ -777,6 +781,10 @@ func fanSpeedToHex(_ rpm: Int) -> String {
 }
 
 func setFan(rpm: Int) -> Bool {
+    guard rpm >= 0 && rpm <= 9000 else {
+        fputs("[helper] fan speed out of range: \(rpm)\n", stderr)
+        return false
+    }
     let smcPath = kSecureDir + "/smc"
     var path = smcPath
     if !FileManager.default.fileExists(atPath: path) {
@@ -831,11 +839,19 @@ func handlePlatformRequest(fd: Int32, req: ApplyRequest) {
         messages.append("turbo=\(ok)")
     }
     if let pl = req.powerLimit, pl > 0 {
+        guard pl.isFinite, pl >= 5, pl <= 200 else {
+            sendResponse(fd: fd, success: false, message: "power limit out of range")
+            return
+        }
         let ok = setPowerLimit(plWatts: Int(pl))
         success = success && ok
         messages.append("power=\(ok)")
     }
     if let fan = req.fanSpeed {
+        guard fan.isFinite, fan >= 0, fan <= 9000 else {
+            sendResponse(fd: fd, success: false, message: "fan speed out of range")
+            return
+        }
         let ok = setFan(rpm: Int(fan))
         success = success && ok
         messages.append("fan=\(ok)")
