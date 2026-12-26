@@ -185,54 +185,22 @@ final class PrivilegedHelperManager {
     
     struct HelperRequest: Codable {
         let token: String
-        let gpuCapMW: Int64?
         let op: String?
         let enabled: Bool?
+        let cpuDomain: String?
+        let cpuMHz: Int64?
     }
     struct HelperResponse: Codable {
         let success: Bool
         let message: String
-        let origMaxMW: Int64?
-        let maxCapMW: Int64?
         let sleepDisabled: Bool?
         let stealthEnabled: Bool?
-    }
-
-    struct GPUStatus {
-        let origMaxMW: Int64
-        let maxCapMW: Int64
+        let clusterPowerdownSuspended: Bool?
     }
 
     struct PowerPolicyStatus {
         let sleepDisabled: Bool
         let stealthEnabled: Bool
-    }
-
-    /// Read current GPU state (no writes). Spawns the helper on first call.
-    func status() -> GPUStatus? {
-        guard let resp = sendRequest(gpuCapMW: nil, op: "status"), resp.success,
-              let orig = resp.origMaxMW, let max = resp.maxCapMW else {
-            return nil
-        }
-        return GPUStatus(origMaxMW: orig, maxCapMW: max)
-    }
-
-    /// Cap the GPU to mW (must be within 1000...machine default). Returns live readings on success.
-    func applyCap(mW: Int64) -> GPUStatus? {
-        guard let resp = sendRequest(gpuCapMW: mW, op: nil), resp.success,
-              let orig = resp.origMaxMW, let max = resp.maxCapMW else {
-            return nil
-        }
-        return GPUStatus(origMaxMW: orig, maxCapMW: max)
-    }
-
-    /// Restore the machine default cap ("max").
-    func restoreMax() -> GPUStatus? {
-        guard let resp = sendRequest(gpuCapMW: nil, op: "restore"), resp.success,
-              let orig = resp.origMaxMW, let max = resp.maxCapMW else {
-            return nil
-        }
-        return GPUStatus(origMaxMW: orig, maxCapMW: max)
     }
 
     func setDisableSleep(_ enabled: Bool) -> PowerPolicyStatus? {
@@ -261,18 +229,42 @@ final class PrivilegedHelperManager {
         )
     }
 
+    func setCoreParkingDisabled(_ disabled: Bool) -> Bool? {
+        guard let resp = sendRequest(op: "setCoreParkingDisabled", enabled: disabled),
+              resp.success else {
+            return nil
+        }
+        return resp.clusterPowerdownSuspended
+    }
+
+    func setCPUFixedFreq(domain: String, mhz: Int64) -> Bool {
+        guard let resp = sendRequest(op: "setCPUFixedFreq", cpuDomain: domain, cpuMHz: mhz) else {
+            return false
+        }
+        return resp.success
+    }
+
+    func restoreAllCPUFixedFreq() -> Bool {
+        guard let resp = sendRequest(op: "restoreAllCPUFixedFreq") else {
+            return false
+        }
+        return resp.success
+    }
+
     private func sendRequest(
-        gpuCapMW: Int64? = nil,
         op: String? = nil,
         enabled: Bool? = nil,
+        cpuDomain: String? = nil,
+        cpuMHz: Int64? = nil,
         timeout: TimeInterval = 10
     ) -> HelperResponse? {
         guard ensureHelper() else { return nil }
         let req = HelperRequest(
             token: token,
-            gpuCapMW: gpuCapMW,
             op: op,
-            enabled: enabled
+            enabled: enabled,
+            cpuDomain: cpuDomain,
+            cpuMHz: cpuMHz
         )
         guard let reqData = try? JSONEncoder().encode(req) else { return nil }
         return send(reqData: reqData, timeout: timeout)
@@ -281,7 +273,7 @@ final class PrivilegedHelperManager {
     func terminateHelper() {
         // Best-effort exit; helper restores Volter-owned state and unlinks socket.
         if canConnect() {
-            _ = sendRequest(gpuCapMW: nil, op: "exit", timeout: 1.0)
+            _ = sendRequest(op: "exit", timeout: 1.0)
         }
         // Clean stale socket file (helper will also unlink)
         try? FileManager.default.removeItem(atPath: socketPath)

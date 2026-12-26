@@ -1,15 +1,10 @@
 //
 //  main.swift
 //  VolterHelper - Privileged helper daemon (runs as root)
-//  Apple Silicon edition: GPU power-cap control via the AGX driver.
-//  No kext, no MSR, no SMC writes.
+//  Apple Silicon edition: CPU core-parking gate and FixedFreq pinning,
+//  plus sleep/stealth policy. No kext, no MSR, no SMC writes.
 //
-//  AGX interface ported from maderix/apple-gpu-dvfs,
-//  MIT License, Copyright (c) 2026 Manjeet Singh:
-//    write {"SetMaxGPUAbsolutePower": true, "AbsoluteTarget": mW}
-//    read  "MaxGPUAbsolutePower" (current cap, mW)
-//
-//  Comunicates via Unix Domain Socket with token auth.
+//  Communicates via Unix Domain Socket with token auth.
 //  One Touch ID per app launch. No Apple Developer certificate required.
 //
 
@@ -19,403 +14,360 @@ import IOKit
 import IOKit.pwr_mgt
 import Darwin
 
-// MARK: - AGX GPU Interface
+// MARK: - Core Parking (kern.suspend_cluster_powerdown)
 
-/// Ordered by generation (newest first); plain "AGXAccelerator" last as catch-all.
-let kAGXClasses = [
-    "AGXAcceleratorG17X",
-    "AGXAcceleratorG16G",
-    "AGXAcceleratorG15X",
-    "AGXAcceleratorG15G",
-    "AGXAcceleratorG14X",
-    "AGXAcceleratorG13G",
-    "AGXAccelerator",
-]
-
-/// Firmware floor observed upstream (1W "min" preset). Never write below this.
-let kMinCapMW: Int64 = 1000
-
-/// First matching AGX service. Caller must IOObjectRelease when done.
-func agxService() -> io_service_t {
-    for cls in kAGXClasses {
-        let svc = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(cls))
-        if svc != 0 { return svc }
-    }
-    return 0
-}
-
-func agxReadInt64(_ key: String) -> Int64? {
-    let svc = agxService()
-    if svc == 0 { return nil }
-    defer { IOObjectRelease(svc) }
-    guard let unmanaged = IORegistryEntryCreateCFProperty(svc, key as CFString, kCFAllocatorDefault, 0) else {
+/// Reads kern.suspend_cluster_powerdown. 1 means cluster power-down is
+/// suspended (core parking disabled), which is required before writing
+/// ApplePMGR%sFixedFreq. Writing FixedFreq while a cluster is in DOWN panics.
+func readSuspendClusterPowerdown() -> Int32? {
+    var value: Int32 = 0
+    var size = MemoryLayout<Int32>.size
+    guard sysctlbyname("kern.suspend_cluster_powerdown", &value, &size, nil, 0) == 0 else {
         return nil
     }
-    let raw = unmanaged.takeRetainedValue()
-    guard CFGetTypeID(raw) == CFNumberGetTypeID() else { return nil }
-    let num = raw as! CFNumber
-    var value: Int64 = 0
-    guard CFNumberGetValue(num, .sInt64Type, &value) else { return nil }
     return value
 }
 
-/// Current GPU power cap in mW.
-func agxCurrentMaxMW() -> Int64? {
-    agxReadInt64("MaxGPUAbsolutePower")
+func setSuspendClusterPowerdown(_ value: Int32) -> Bool {
+    var v = value
+    let result = sysctlbyname(
+        "kern.suspend_cluster_powerdown",
+        nil,
+        nil,
+        &v,
+        MemoryLayout<Int32>.size
+    )
+    guard result == 0 else {
+        fputs("[helper] kern.suspend_cluster_powerdown write \(value) failed: \(String(cString: strerror(errno)))\n", stderr)
+        return false
+    }
+    guard readSuspendClusterPowerdown() == value else {
+        fputs("[helper] kern.suspend_cluster_powerdown verify failed for \(value)\n", stderr)
+        return false
+    }
+    return true
 }
 
-/// Set the GPU power cap. Returns the IOKit result (KERN_SUCCESS on success).
-func agxSetCapMW(_ mw: Int64) -> kern_return_t {
-    let svc = agxService()
-    if svc == 0 { return KERN_FAILURE }
+// MARK: - CPU Fixed Frequency (ApplePMGR)
+
+struct CPUDomainInfo {
+    let name: String
+    let id: UInt8
+    let states: [Int64]
+}
+
+struct CPUClusterInfo {
+    let logicalId: Int
+    let type: String
+    var cores: Int
+    var offline: Int
+    var running: Int
+    var waiting: Int
+}
+
+private func readStringProp(_ node: io_registry_entry_t, _ key: String) -> String? {
+    guard let unmanaged = IORegistryEntryCreateCFProperty(
+        node, key as CFString, kCFAllocatorDefault, 0
+    ) else { return nil }
+    let raw = unmanaged.takeRetainedValue()
+    if CFGetTypeID(raw) == CFDataGetTypeID() {
+        let data = raw as! CFData
+        let len = CFDataGetLength(data)
+        guard len > 0, let ptr = CFDataGetBytePtr(data) else { return nil }
+        var bytes: [UInt8] = []
+        for i in 0..<len {
+            let b = ptr[i]
+            if b == 0 { break }
+            bytes.append(b)
+        }
+        return String(bytes: bytes, encoding: .utf8)
+    }
+    if CFGetTypeID(raw) == CFStringGetTypeID() {
+        return raw as? String
+    }
+    return nil
+}
+
+private func readNumberProp(_ node: io_registry_entry_t, _ key: String) -> Int? {
+    guard let unmanaged = IORegistryEntryCreateCFProperty(
+        node, key as CFString, kCFAllocatorDefault, 0
+    ) else { return nil }
+    let raw = unmanaged.takeRetainedValue()
+    guard CFGetTypeID(raw) == CFNumberGetTypeID() else { return nil }
+    var value: Int64 = 0
+    guard CFNumberGetValue(raw as! CFNumber, .sInt64Type, &value) else { return nil }
+    return Int(value)
+}
+
+func cpuClusters() -> [CPUClusterInfo] {
+    var result: [CPUClusterInfo] = []
+    let cpus = IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/cpus")
+    guard cpus != 0 else { return [] }
+    defer { IOObjectRelease(cpus) }
+    var iter: io_iterator_t = 0
+    guard IORegistryEntryGetChildIterator(cpus, kIODeviceTreePlane, &iter) == KERN_SUCCESS else { return [] }
+    defer { IOObjectRelease(iter) }
+    while true {
+        let child = IOIteratorNext(iter)
+        if child == 0 { break }
+        defer { IOObjectRelease(child) }
+        var nameBuf = [CChar](repeating: 0, count: 64)
+        let nameResult = nameBuf.withUnsafeMutableBufferPointer { buf in
+            IORegistryEntryGetName(child, buf.baseAddress!)
+        }
+        guard nameResult == KERN_SUCCESS else { continue }
+        let nodeName = String(cString: nameBuf)
+        guard nodeName.hasPrefix("cpu") else { continue }
+        guard let lid = readNumberProp(child, "logical-cluster-id"),
+              let type = readStringProp(child, "cluster-type"),
+              let state = readStringProp(child, "state") else { continue }
+        if let idx = result.firstIndex(where: { $0.logicalId == lid }) {
+            result[idx].cores += 1
+            if state == "offline" { result[idx].offline += 1 }
+            else if state == "running" { result[idx].running += 1 }
+            else if state == "waiting" { result[idx].waiting += 1 }
+        } else {
+            var c = CPUClusterInfo(logicalId: lid, type: type, cores: 1, offline: 0, running: 0, waiting: 0)
+            if state == "offline" { c.offline = 1 }
+            else if state == "running" { c.running = 1 }
+            else if state == "waiting" { c.waiting = 1 }
+            result.append(c)
+        }
+    }
+    result.sort { $0.logicalId < $1.logicalId }
+    return result
+}
+
+func cpuDomainOnline(name: String, clusters: [CPUClusterInfo]) -> Bool? {
+    if readSuspendClusterPowerdown() == 1 { return true }
+    if name.hasPrefix("MCPU") {
+        let idx = Int(name.dropFirst(4)) ?? -1
+        let mClusters = clusters.filter { $0.type == "M" }
+        guard idx >= 0, idx < mClusters.count else { return nil }
+        return mClusters[idx].offline == 0
+    }
+    if name == "PCPU" || name == "ECPU" {
+        let want = name == "PCPU" ? "P" : "E"
+        let matches = clusters.filter { $0.type == want }
+        guard !matches.isEmpty else { return nil }
+        return matches.allSatisfy { $0.offline == 0 }
+    }
+    return nil
+}
+
+private func readU32(_ ptr: UnsafePointer<UInt8>, _ offset: Int) -> UInt32 {
+    UInt32(ptr[offset])
+        | (UInt32(ptr[offset + 1]) << 8)
+        | (UInt32(ptr[offset + 2]) << 16)
+        | (UInt32(ptr[offset + 3]) << 24)
+}
+
+private func cpuStates(for node: io_registry_entry_t, id: UInt8) -> [Int64] {
+    let keys = ["voltage-states\(id)", "voltage-states\(id)-sram"]
+    for key in keys {
+        guard let unmanaged = IORegistryEntryCreateCFProperty(
+            node, key as CFString, kCFAllocatorDefault, 0
+        ) else { continue }
+        let raw = unmanaged.takeRetainedValue()
+        guard CFGetTypeID(raw) == CFDataGetTypeID() else { continue }
+        let data = raw as! CFData
+        let len = CFDataGetLength(data)
+        guard len >= 8, let ptr = CFDataGetBytePtr(data) else { continue }
+        var states: [Int64] = []
+        let count = len / 8
+        for i in 0..<count {
+            let base = i * 8
+            let div = readU32(ptr, base)
+            let mhz: UInt32
+            if div >= 100_000_000 {
+                mhz = div / 1_000_000
+            } else if div > 0 && div < 10_000_000 {
+                mhz = 65_536_000 / div
+            } else {
+                mhz = 0
+            }
+            if mhz >= 200 && mhz <= 8000 {
+                states.append(Int64(mhz))
+            }
+        }
+        if !states.isEmpty { return states }
+    }
+    return []
+}
+
+func cpuDomainInfos() -> [CPUDomainInfo] {
+    var result: [CPUDomainInfo] = []
+    let arm = IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/arm-io")
+    guard arm != 0 else { return [] }
+    defer { IOObjectRelease(arm) }
+    var iter: io_iterator_t = 0
+    guard IORegistryEntryGetChildIterator(arm, kIODeviceTreePlane, &iter) == KERN_SUCCESS else { return [] }
+    defer { IOObjectRelease(iter) }
+    while true {
+        let child = IOIteratorNext(iter)
+        if child == 0 { break }
+        defer { IOObjectRelease(child) }
+        var nameBuf = [CChar](repeating: 0, count: 128)
+        let nameResult = nameBuf.withUnsafeMutableBufferPointer { buf in
+            IORegistryEntryGetName(child, buf.baseAddress!)
+        }
+        guard nameResult == KERN_SUCCESS else { continue }
+        let nodeName = String(cString: nameBuf)
+        guard nodeName.hasPrefix("pmgr") else { continue }
+        guard let pdUnmanaged = IORegistryEntryCreateCFProperty(
+            child, "perf-domains" as CFString, kCFAllocatorDefault, 0
+        ) else { continue }
+        let pdRaw = pdUnmanaged.takeRetainedValue()
+        guard CFGetTypeID(pdRaw) == CFDataGetTypeID() else { continue }
+        let pd = pdRaw as! CFData
+        let len = CFDataGetLength(pd)
+        guard len >= 28, let ptr = CFDataGetBytePtr(pd) else { continue }
+        let count = len / 28
+        for i in 0..<count {
+            let rec = ptr + i * 28
+            guard rec[2] == 1 else { continue }
+            let id = rec[0]
+            var nameBytes: [UInt8] = []
+            for j in 0..<16 {
+                let b = rec[12 + j]
+                if b == 0 { break }
+                nameBytes.append(b)
+            }
+            guard let name = String(bytes: nameBytes, encoding: .utf8), !name.isEmpty else { continue }
+            if result.contains(where: { $0.name == name }) { continue }
+            let states = cpuStates(for: child, id: id)
+            result.append(CPUDomainInfo(name: name, id: id, states: states))
+        }
+    }
+    return result
+}
+
+private func cpuFixedFreqKey(_ domain: String) -> String {
+    "ApplePMGR\(domain)FixedFreq"
+}
+
+func cpuReadFixedFreq(domain: String) -> Int64? {
+    let svc = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("ApplePMGR"))
+    guard svc != 0 else { return nil }
     defer { IOObjectRelease(svc) }
-    let dict: [String: Any] = [
-        "SetMaxGPUAbsolutePower": true,
-        "AbsoluteTarget": mw,
-    ]
-    return IORegistryEntrySetCFProperties(svc, dict as CFDictionary)
+    guard let unmanaged = IORegistryEntryCreateCFProperty(
+        svc, cpuFixedFreqKey(domain) as CFString, kCFAllocatorDefault, 0
+    ) else { return nil }
+    let raw = unmanaged.takeRetainedValue()
+    guard CFGetTypeID(raw) == CFNumberGetTypeID() else { return nil }
+    var value: Int64 = 0
+    guard CFNumberGetValue(raw as! CFNumber, .sInt64Type, &value) else { return nil }
+    return value
+}
+
+func cpuSetFixedFreq(domain: String, mhz: Int64) -> (Bool, String) {
+    guard readSuspendClusterPowerdown() == 1 else {
+        return (false, "core parking is enabled; refusing to write \(domain) FixedFreq")
+    }
+    guard let info = cpuDomainInfos().first(where: { $0.name == domain }) else {
+        return (false, "unknown CPU domain \(domain)")
+    }
+    guard !info.states.isEmpty else {
+        return (false, "no P-state table for \(domain)")
+    }
+    let minMHz = info.states.first!
+    let maxMHz = info.states.last!
+    if mhz != 0 && (mhz < minMHz || mhz > maxMHz) {
+        return (false, "\(mhz) MHz outside \(domain) range \(minMHz)...\(maxMHz)")
+    }
+    let selected: Int64
+    if mhz == 0 {
+        selected = 0
+    } else {
+        selected = info.states.first(where: { $0 >= mhz }) ?? maxMHz
+    }
+    let clusters = cpuClusters()
+    guard let online = cpuDomainOnline(name: domain, clusters: clusters) else {
+        return (false, "\(domain) cluster state unknown; refusing to write")
+    }
+    guard online else {
+        return (false, "\(domain) cluster is offline; refusing to write")
+    }
+    let svc = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("ApplePMGR"))
+    guard svc != 0 else { return (false, "no ApplePMGR service") }
+    defer { IOObjectRelease(svc) }
+    let key = cpuFixedFreqKey(domain)
+    let dict: [String: Any] = [key: mhz]
+    let kr = IORegistryEntrySetCFProperties(svc, dict as CFDictionary)
+    guard kr == KERN_SUCCESS else {
+        return (false, "\(key) write failed 0x\(String(kr, radix: 16))")
+    }
+    let back = cpuReadFixedFreq(domain: domain)
+    if mhz == 0 {
+        if back == nil || back == 0 {
+            return (true, "\(domain) auto")
+        }
+        return (false, "\(domain) restore mismatch: reads \(back ?? -1) MHz")
+    }
+    guard let back, back == selected else {
+        let readback = back.map { String($0) } ?? "absent"
+        return (false, "\(key) verify mismatch: wrote \(mhz) MHz, selected \(selected), reads \(readback)")
+    }
+    return (true, "\(domain) pinned \(selected) MHz")
+}
+
+func restoreAllCPUFixedFreq() -> Bool {
+    guard readSuspendClusterPowerdown() == 1 else {
+        fputs("[helper] skipping CPU restore: core parking is enabled\n", stderr)
+        return false
+    }
+    var ok = true
+    for info in cpuDomainInfos() {
+        let clusters = cpuClusters()
+        guard let online = cpuDomainOnline(name: info.name, clusters: clusters), online else {
+            fputs("[helper] skipping \(info.name) restore: cluster offline/unknown\n", stderr)
+            continue
+        }
+        let (success, _) = cpuSetFixedFreq(domain: info.name, mhz: 0)
+        if !success { ok = false }
+    }
+    return ok
+}
+
+func setCoreParkingDisabled(_ disabled: Bool) -> (Bool, String) {
+    if disabled {
+        if readSuspendClusterPowerdown() == 1 {
+            return (true, "core parking already disabled")
+        }
+        guard setSuspendClusterPowerdown(1) else {
+            return (false, "could not disable core parking")
+        }
+        return (true, "core parking disabled")
+    }
+    if readSuspendClusterPowerdown() == 0 {
+        return (true, "core parking already enabled")
+    }
+    guard restoreAllCPUFixedFreq() else {
+        return (false, "could not restore CPU frequency; core parking left disabled")
+    }
+    guard setSuspendClusterPowerdown(0) else {
+        return (false, "could not enable core parking")
+    }
+    return (true, "core parking enabled")
 }
 
 // MARK: - JSON Protocol
 
 struct ApplyRequest: Codable {
     let token: String
-    let gpuCapMW: Int64?
-    let op: String? // "status" | "restore" | "setDisableSleep" | "setStealth" | "exit" | nil = apply cap
+    let op: String? // "setDisableSleep" | "setStealth" | "setCoreParkingDisabled" | "setCPUFixedFreq" | "restoreAllCPUFixedFreq" | "exit"
     let enabled: Bool?
+    let cpuDomain: String?
+    let cpuMHz: Int64?
 }
 
 struct ApplyResponse: Codable {
     let success: Bool
     let message: String
-    let origMaxMW: Int64?
-    let maxCapMW: Int64?
     let sleepDisabled: Bool?
     let stealthEnabled: Bool?
+    let clusterPowerdownSuspended: Bool?
 }
-
-// MARK: - Power policy
-
-private let clamshellMessageID: UInt32 = 0xe003_4100
-
-func readSleepDisabled() -> Bool? {
-    let service = IOServiceGetMatchingService(
-        kIOMainPortDefault,
-        IOServiceNameMatching("IOPMrootDomain")
-    )
-    guard service != IO_OBJECT_NULL else { return nil }
-    defer { IOObjectRelease(service) }
-
-    guard let unmanaged = IORegistryEntryCreateCFProperty(
-        service,
-        "SleepDisabled" as CFString,
-        kCFAllocatorDefault,
-        0
-    ) else { return nil }
-
-    let value = unmanaged.takeRetainedValue()
-    guard CFGetTypeID(value) == CFBooleanGetTypeID() else { return nil }
-    return CFBooleanGetValue(value as! CFBoolean)
-}
-
-func readClamshellClosed() -> Bool? {
-    let service = IOServiceGetMatchingService(
-        kIOMainPortDefault,
-        IOServiceNameMatching("IOPMrootDomain")
-    )
-    guard service != IO_OBJECT_NULL else { return nil }
-    defer { IOObjectRelease(service) }
-
-    guard let unmanaged = IORegistryEntryCreateCFProperty(
-        service,
-        "AppleClamshellState" as CFString,
-        kCFAllocatorDefault,
-        0
-    ) else { return nil }
-
-    let value = unmanaged.takeRetainedValue()
-    guard CFGetTypeID(value) == CFBooleanGetTypeID() else { return nil }
-    return CFBooleanGetValue(value as! CFBoolean)
-}
-
-func runPmset(_ arguments: [String]) -> String? {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-    process.arguments = arguments
-
-    let output = Pipe()
-    process.standardOutput = output
-    process.standardError = output
-
-    do {
-        try process.run()
-    } catch {
-        return "failed to launch pmset: \(error.localizedDescription)"
-    }
-
-    let data = output.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
-
-    guard process.terminationStatus == 0 else {
-        let text = String(data: data, encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return text.isEmpty ? "pmset exited with status \(process.terminationStatus)" : text
-    }
-    return nil
-}
-
-final class PowerPolicyController {
-    struct Status {
-        let disableSleep: Bool
-        let stealth: Bool
-    }
-
-    private let lock = NSLock()
-    private var disableSleepEnabled: Bool
-    private var stealthEnabled = false
-    private var ownsSleepDisabled = false
-    private var clamshellObserverAvailable = false
-    private var lastLidClosed: Bool?
-    /// Held for the whole disable-sleep session. Prevents the idle display
-    /// timer from firing (keeps the compositor/framebuffer alive for UI
-    /// work) and, while held, the system cannot idle-sleep either.
-    /// Auto-released by the OS if the helper dies — no restore needed.
-    private var displayAssertionID: IOPMAssertionID = IOPMAssertionID(kIOPMNullAssertionID)
-
-    init() {
-        disableSleepEnabled = readSleepDisabled() ?? false
-    }
-
-    func status() -> Status {
-        lock.lock()
-        defer { lock.unlock() }
-        if let actual = readSleepDisabled(), actual != disableSleepEnabled {
-            disableSleepEnabled = actual
-        }
-        return Status(
-            disableSleep: disableSleepEnabled,
-            stealth: stealthEnabled
-        )
-    }
-
-    func setDisableSleep(_ enabled: Bool) -> (Status, String?) {
-        lock.lock()
-        defer { lock.unlock() }
-
-        if enabled {
-            guard let wasAlreadyDisabled = readSleepDisabled() else {
-                return (statusLocked(), "Unable to read SleepDisabled")
-            }
-            if !wasAlreadyDisabled {
-                if let error = runPmset(["-a", "disablesleep", "1"]) {
-                    return (statusLocked(), error)
-                }
-            }
-            guard readSleepDisabled() == true else {
-                return (statusLocked(), "SleepDisabled did not become true")
-            }
-            disableSleepEnabled = true
-            if !wasAlreadyDisabled { ownsSleepDisabled = true }
-            // Keep the display (and therefore the compositor) awake for the
-            // session. Soft-fail: disablesleep alone still protects system
-            // sleep; a missing display assertion is logged, not fatal.
-            ensureDisplayAssertionLocked()
-        } else {
-            stealthEnabled = false
-            releaseDisplayAssertionLocked()
-            if readSleepDisabled() == false {
-                disableSleepEnabled = false
-                ownsSleepDisabled = false
-                return (statusLocked(), nil)
-            }
-            if let error = runPmset(["-a", "disablesleep", "0"]) {
-                return (statusLocked(), error)
-            }
-            guard readSleepDisabled() == false else {
-                return (statusLocked(), "SleepDisabled did not become false")
-            }
-            disableSleepEnabled = false
-            ownsSleepDisabled = false
-        }
-        return (statusLocked(), nil)
-    }
-
-    func setClamshellObserverAvailable(_ available: Bool) {
-        lock.lock()
-        clamshellObserverAvailable = available
-        if !available { stealthEnabled = false }
-        lock.unlock()
-    }
-
-    func setStealth(_ enabled: Bool) -> (Status, String?) {
-        lock.lock()
-        defer { lock.unlock() }
-
-        if enabled {
-            guard clamshellObserverAvailable else {
-                stealthEnabled = false
-                return (statusLocked(), "Clamshell monitoring is unavailable")
-            }
-            guard disableSleepEnabled, readSleepDisabled() == true else {
-                stealthEnabled = false
-                return (statusLocked(), "Disable Sleep must be enabled first")
-            }
-        }
-        stealthEnabled = enabled
-        return (statusLocked(), nil)
-    }
-
-    func primeClamshellState(_ closed: Bool) {
-        lock.lock()
-        lastLidClosed = closed
-        lock.unlock()
-    }
-
-    func handleClamshellClosed(_ closed: Bool) {
-        lock.lock()
-        defer { lock.unlock() }
-
-        let wasClosed = lastLidClosed ?? false
-        lastLidClosed = closed
-        guard stealthEnabled else { return }
-
-        if closed {
-            // Steady-state: keep the existing policy armed. The app locks
-            // the screen on the next open event; the helper must NOT toggle
-            // disablesleep here — that cycle destabilizes wake on Apple Silicon.
-            guard !wasClosed else { return }
-            if readSleepDisabled() != true {
-                fputs("[helper] stealth sleep override lost on lid close\n", stderr)
-            }
-            ensureDisplayAssertionLocked()
-            return
-        }
-
-        // Lid opened: the app performs the screen lock (private SAC API with
-        // displaysleepnow fallback). The system stays awake so remote
-        // sessions survive — no disablesleep toggle, no sleepnow.
-        guard wasClosed else { return }
-        fputs("[helper] stealth lid opened, lock handled app-side\n", stderr)
-    }
-
-    func cleanup() {
-        lock.lock()
-        defer { lock.unlock() }
-
-        stealthEnabled = false
-        releaseDisplayAssertionLocked()
-        if ownsSleepDisabled {
-            if let error = runPmset(["-a", "disablesleep", "0"]) {
-                fputs("[helper] cleanup failed to re-enable sleep: \(error)\n", stderr)
-            }
-        }
-        ownsSleepDisabled = false
-        disableSleepEnabled = readSleepDisabled() ?? false
-    }
-
-    /// Take the display assertion if not already held. Lock must be held.
-    private func ensureDisplayAssertionLocked() {
-        guard displayAssertionID == IOPMAssertionID(kIOPMNullAssertionID) else { return }
-        var assertionID: IOPMAssertionID = IOPMAssertionID(kIOPMNullAssertionID)
-        let result = IOPMAssertionCreateWithName(
-            kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
-            IOPMAssertionLevel(kIOPMAssertionLevelOn),
-            "Volter keep display awake for UI testing" as CFString,
-            &assertionID
-        )
-        guard result == kIOReturnSuccess else {
-            fputs("[helper] display assertion failed: 0x\(String(result, radix: 16))\n", stderr)
-            return
-        }
-        displayAssertionID = assertionID
-        fputs("[helper] display assertion held\n", stderr)
-    }
-
-    /// Release the display assertion if held. Lock must be held.
-    private func releaseDisplayAssertionLocked() {
-        guard displayAssertionID != IOPMAssertionID(kIOPMNullAssertionID) else { return }
-        let result = IOPMAssertionRelease(displayAssertionID)
-        if result != kIOReturnSuccess {
-            fputs("[helper] display assertion release failed: 0x\(String(result, radix: 16))\n", stderr)
-        }
-        displayAssertionID = IOPMAssertionID(kIOPMNullAssertionID)
-    }
-
-    private func statusLocked() -> Status {
-        Status(
-            disableSleep: disableSleepEnabled,
-            stealth: stealthEnabled
-        )
-    }
-}
-
-final class ClamshellObserver {
-    private let policy: PowerPolicyController
-    private let queue = DispatchQueue(label: "VolterHelper.Clamshell", qos: .userInitiated)
-    private var port: OpaquePointer?
-    private var notification: io_object_t = IO_OBJECT_NULL
-
-    private let callback: IOServiceInterestCallback = { refCon, _, messageType, messageArgument in
-        guard messageType == clamshellMessageID, let refCon else { return }
-        let observer = Unmanaged<ClamshellObserver>
-            .fromOpaque(refCon)
-            .takeUnretainedValue()
-        let bits = messageArgument.map { UInt(bitPattern: $0) } ?? 0
-        observer.policy.handleClamshellClosed(
-            (bits & UInt(kClamshellStateBit)) != 0
-        )
-    }
-
-    init(policy: PowerPolicyController) {
-        self.policy = policy
-    }
-
-    func start() -> IOReturn {
-        guard port == nil else { return KERN_ALREADY_IN_SET }
-        guard let port = IONotificationPortCreate(kIOMainPortDefault) else {
-            return kIOReturnNoMemory
-        }
-        self.port = port
-        IONotificationPortSetDispatchQueue(port, queue)
-
-        let root = IOServiceGetMatchingService(
-            kIOMainPortDefault,
-            IOServiceMatching("IOPMrootDomain")
-        )
-        guard root != IO_OBJECT_NULL else {
-            IONotificationPortDestroy(port)
-            self.port = nil
-            return kIOReturnNotFound
-        }
-        defer { IOObjectRelease(root) }
-
-        let context = Unmanaged.passUnretained(self).toOpaque()
-        let result = IOServiceAddInterestNotification(
-            port,
-            root,
-            kIOGeneralInterest,
-            callback,
-            context,
-            &notification
-        )
-        if result != KERN_SUCCESS {
-            IONotificationPortDestroy(port)
-            self.port = nil
-            return result
-        }
-
-        // Register first, then take one snapshot on the same delivery queue.
-        queue.sync {
-            if let initialClosed = readClamshellClosed() {
-                self.policy.primeClamshellState(initialClosed)
-            }
-        }
-        return result
-    }
-}
-
-let powerPolicy = PowerPolicyController()
-let clamshellObserver = ClamshellObserver(policy: powerPolicy)
 
 // MARK: - Socket helpers
 
@@ -472,10 +424,9 @@ func sendResponse(fd: Int32, success: Bool, message: String) {
     let resp = ApplyResponse(
         success: success,
         message: message,
-        origMaxMW: kDefaultMaxMW,
-        maxCapMW: agxCurrentMaxMW(),
         sleepDisabled: power.disableSleep,
-        stealthEnabled: power.stealth
+        stealthEnabled: power.stealth,
+        clusterPowerdownSuspended: readSuspendClusterPowerdown().map { $0 != 0 }
     )
     if let data = try? JSONEncoder().encode(resp) {
         _ = writeFrame(fd: fd, data: data)
@@ -509,42 +460,43 @@ while idx < CommandLine.arguments.count {
     idx += 1
 }
 
+if CommandLine.arguments.contains("--cpu-status") {
+    let suspend = readSuspendClusterPowerdown()
+    print("suspend_cluster_powerdown=\(suspend.map(String.init) ?? "unknown") coreParkingDisabled=\(suspend == 1)")
+    let clusters = cpuClusters()
+    for info in cpuDomainInfos() {
+        let current = cpuReadFixedFreq(domain: info.name) ?? 0
+        let states = info.states.map(String.init).joined(separator: ",")
+        let online = cpuDomainOnline(name: info.name, clusters: clusters)
+        let state = online == nil ? "unknown" : (online! ? "online" : "offline")
+        print("\(info.name) current=\(current) state=\(state) states=[\(states)]")
+    }
+    exit(0)
+}
+
 guard let sockPath = socketPath, !sockPath.isEmpty, let expectedToken = token, !expectedToken.isEmpty else {
     printUsage()
     exit(1)
 }
 if ppid == 0 { ppid = getppid() }
 
-// Hard "Max": 100W for all Apple Silicon instead of a live-read default.
-// (A live read while capped returns the cap, not the default — never trust it.)
-// Slightly above real defaults (M5 Pro ~99.3W); firmware treats it as uncapped.
-let kDefaultMaxMW: Int64 = 100_000
-var gpuCapChangedByVolter = false
-
-do {
-    let probe = agxService()
-    if probe == 0 {
-        fputs("[helper] WARNING: no AGX service at startup, will retry per request\n", stderr)
-    } else {
-        IOObjectRelease(probe)
-        fputs("[helper] AGX GPU present, hard max \(kDefaultMaxMW) mW\n", stderr)
-    }
-}
-
-func restoreDefaultCap() -> Bool {
-    let kr = agxSetCapMW(kDefaultMaxMW)
-    fputs("[helper] restore \(kDefaultMaxMW) mW -> 0x\(String(kr, radix: 16))\n", stderr)
-    return kr == KERN_SUCCESS
+let originalSuspendClusterPowerdown = readSuspendClusterPowerdown()
+var suspendClusterPowerdownChangedByVolter = false
+if let original = originalSuspendClusterPowerdown {
+    fputs("[helper] kern.suspend_cluster_powerdown=\(original) at startup\n", stderr)
+} else {
+    fputs("[helper] WARNING: unable to read kern.suspend_cluster_powerdown\n", stderr)
 }
 
 // Setup signal handler to clean up socket
 var globalSocketPathForCleanup = sockPath
 func cleanupAndExit(_ code: Int32) -> Never {
     // Restore every Volter-owned policy before removing the helper endpoint.
-    powerPolicy.cleanup()
-    if gpuCapChangedByVolter {
-        _ = restoreDefaultCap()
+    _ = restoreAllCPUFixedFreq()
+    if suspendClusterPowerdownChangedByVolter, let original = originalSuspendClusterPowerdown {
+        _ = setSuspendClusterPowerdown(original)
     }
+    powerPolicy.cleanup()
     unlink(globalSocketPathForCleanup)
     exit(code)
 }
@@ -647,21 +599,38 @@ while true {
             sendResponse(fd: clientFD, success: false, message: "token mismatch")
             return
         }
-        // Exit command (restores cap via cleanupAndExit)
+        // Exit command (restores CPU policy and core parking via cleanupAndExit)
         if req.op == "exit" {
             sendResponse(fd: clientFD, success: true, message: "bye")
             fputs("[helper] exit requested\n", stderr)
             cleanupAndExit(0)
         }
-        // Status read (no writes)
-        if req.op == "status" {
-            let probe = agxService()
-            if probe == 0 {
-                sendResponse(fd: clientFD, success: false, message: "no AGX GPU found")
-            } else {
-                IOObjectRelease(probe)
-                sendResponse(fd: clientFD, success: true, message: "ok")
+        // Core parking gate (kern.suspend_cluster_powerdown)
+        if req.op == "setCoreParkingDisabled" {
+            guard let disabled = req.enabled else {
+                sendResponse(fd: clientFD, success: false, message: "missing enabled")
+                return
             }
+            let (ok, message) = setCoreParkingDisabled(disabled)
+            if ok, let original = originalSuspendClusterPowerdown {
+                suspendClusterPowerdownChangedByVolter = readSuspendClusterPowerdown() != original
+            }
+            sendResponse(fd: clientFD, success: ok, message: message)
+            return
+        }
+        // CPU fixed-frequency lock (ApplePMGR%sFixedFreq)
+        if req.op == "setCPUFixedFreq" {
+            guard let domain = req.cpuDomain, let mhz = req.cpuMHz else {
+                sendResponse(fd: clientFD, success: false, message: "missing cpuDomain/cpuMHz")
+                return
+            }
+            let (ok, message) = cpuSetFixedFreq(domain: domain, mhz: mhz)
+            sendResponse(fd: clientFD, success: ok, message: message)
+            return
+        }
+        if req.op == "restoreAllCPUFixedFreq" {
+            let ok = restoreAllCPUFixedFreq()
+            sendResponse(fd: clientFD, success: ok, message: ok ? "cpu restored" : "cpu restore failed")
             return
         }
         // Disable Sleep policy
@@ -700,44 +669,10 @@ while true {
             }
             return
         }
-        // Restore default cap
-        if req.op == "restore" {
-            if restoreDefaultCap() {
-                gpuCapChangedByVolter = false
-                sendResponse(fd: clientFD, success: true, message: "restored \(kDefaultMaxMW) mW")
-            } else {
-                sendResponse(fd: clientFD, success: false, message: "restore failed (no AGX GPU?)")
-            }
-            return
-        }
-        // Apply a new cap only when no named operation was requested.
         if req.op != nil {
             sendResponse(fd: clientFD, success: false, message: "unknown operation")
             return
         }
-        guard let mw = req.gpuCapMW else {
-            sendResponse(fd: clientFD, success: false, message: "missing gpuCapMW")
-            return
-        }
-        fputs("[helper] apply gpuCap=\(mw) mW\n", stderr)
-        if mw < kMinCapMW || mw > kDefaultMaxMW {
-            sendResponse(fd: clientFD, success: false,
-                         message: "cap must be \(kMinCapMW)...\(kDefaultMaxMW) mW")
-            return
-        }
-        let kr = agxSetCapMW(mw)
-        if kr != KERN_SUCCESS {
-            sendResponse(fd: clientFD, success: false,
-                         message: "AGX write failed 0x\(String(kr, radix: 16))")
-            return
-        }
-        // Verify the firmware took it.
-        if let back = agxCurrentMaxMW(), back != mw {
-            sendResponse(fd: clientFD, success: false,
-                         message: "verify mismatch: wrote \(mw) mW, reads \(back) mW")
-            return
-        }
-        gpuCapChangedByVolter = true
-        sendResponse(fd: clientFD, success: true, message: "capped \(mw) mW")
+        sendResponse(fd: clientFD, success: false, message: "missing operation")
     }
 }
