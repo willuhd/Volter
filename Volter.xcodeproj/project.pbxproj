@@ -8,17 +8,9 @@
 
 /* Begin PBXBuildFile section */
 		BEA915D330372D2700AFCA7C /* VolterHelper in CopyFiles */ = {isa = PBXBuildFile; fileRef = BEA915C9303729DF00AFCA7C /* VolterHelper */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
-		DD2852E0857AFF79F1F75C0A /* VolterHelperIntel in CopyFiles */ = {isa = PBXBuildFile; fileRef = 6B3BB8B1F32072A0C5788EAC /* VolterHelperIntel */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		4BDF7A8FDB4A34C6E6FB7349 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = BEA0E8732FF9419700C5C4A7 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 786C1A89D3741AB9DECC68B9;
-			remoteInfo = VolterHelperIntel;
-		};
 		BEA915D430372D3D00AFCA7C /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = BEA0E8732FF9419700C5C4A7 /* Project object */;
@@ -29,15 +21,6 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
-		5C09FA370BCB2CE7B8ED55ED /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = /usr/share/man/man1/;
-			dstSubfolderSpec = 0;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 1;
-		};
 		BEA915C7303729DF00AFCA7C /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -57,26 +40,25 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		CC3489BF8346BBFB67BB8FC6 /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 7;
-			files = (
-				DD2852E0857AFF79F1F75C0A /* VolterHelperIntel in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		3401A05BCC61903F99397B8C /* Volter Intel.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Volter Intel.app"; sourceTree = BUILT_PRODUCTS_DIR; };
-		6B3BB8B1F32072A0C5788EAC /* VolterHelperIntel */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = VolterHelperIntel; sourceTree = BUILT_PRODUCTS_DIR; };
 		BEA0E87B2FF9419800C5C4A7 /* Volter.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Volter.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BEA915C9303729DF00AFCA7C /* VolterHelper */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = VolterHelper; sourceTree = BUILT_PRODUCTS_DIR; };
+		7BB6F46CCEDFDE5BF56F2FCE /* IntelResources */ = {isa = PBXFileReference; lastKnownFileType = folder; path = IntelResources; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		9AD6284A4D6FE20BD6B1C620 /* SharedHelper */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = SharedHelper;
+			sourceTree = "<group>";
+		};
+		BC7C6B9998C265A1796B46EB /* SharedApp */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = SharedApp;
+			sourceTree = "<group>";
+		};
 		BEA0E87D2FF9419800C5C4A7 /* Volter */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Volter;
@@ -85,26 +67,6 @@
 		BEA915CA303729DF00AFCA7C /* VolterHelper */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = VolterHelper;
-			sourceTree = "<group>";
-		};
-		D34D5AF20CEFFCF5A9EAE3E4 /* VolterHelperIntel */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = VolterHelperIntel;
-			sourceTree = "<group>";
-		};
-		BC7C6B9998C265A1796B46EB /* SharedApp */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = SharedApp;
-			sourceTree = "<group>";
-		};
-		9AD6284A4D6FE20BD6B1C620 /* SharedHelper */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = SharedHelper;
-			sourceTree = "<group>";
-		};
-		DA777F89C739C2C08C4B945A /* VolterIntel */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = VolterIntel;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -124,20 +86,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		C12C19D2E12B606122C5D827 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		EBC4EECD664FD68EE3E00628 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -146,10 +94,9 @@
 			children = (
 				BEA0E87D2FF9419800C5C4A7 /* Volter */,
 				BEA915CA303729DF00AFCA7C /* VolterHelper */,
-				DA777F89C739C2C08C4B945A /* VolterIntel */,
-				D34D5AF20CEFFCF5A9EAE3E4 /* VolterHelperIntel */,
 				BC7C6B9998C265A1796B46EB /* SharedApp */,
 				9AD6284A4D6FE20BD6B1C620 /* SharedHelper */,
+				7BB6F46CCEDFDE5BF56F2FCE /* IntelResources */,
 				BEA0E87C2FF9419800C5C4A7 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -159,8 +106,6 @@
 			children = (
 				BEA0E87B2FF9419800C5C4A7 /* Volter.app */,
 				BEA915C9303729DF00AFCA7C /* VolterHelper */,
-				3401A05BCC61903F99397B8C /* Volter Intel.app */,
-				6B3BB8B1F32072A0C5788EAC /* VolterHelperIntel */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -168,54 +113,6 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		0B7C7D5EB9145EF23DB1222B /* Volter Intel */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = D6FA7B5213E4CA99885F9A50 /* Build configuration list for PBXNativeTarget "Volter Intel" */;
-			buildPhases = (
-				5EB520DA2DF63048645A5BF3 /* Sources */,
-				EBC4EECD664FD68EE3E00628 /* Frameworks */,
-				0A7855C6A3462FED55EA5299 /* Resources */,
-				CC3489BF8346BBFB67BB8FC6 /* CopyFiles */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				D0ECCDC560C928C2F7D1CFFB /* PBXTargetDependency */,
-			);
-			fileSystemSynchronizedGroups = (
-				DA777F89C739C2C08C4B945A /* VolterIntel */,
-				BC7C6B9998C265A1796B46EB /* SharedApp */,
-			);
-			name = "Volter Intel";
-			packageProductDependencies = (
-			);
-			productName = "Volter Intel";
-			productReference = 3401A05BCC61903F99397B8C /* Volter Intel.app */;
-			productType = "com.apple.product-type.application";
-		};
-		786C1A89D3741AB9DECC68B9 /* VolterHelperIntel */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 82489950B8E3BB74D8705195 /* Build configuration list for PBXNativeTarget "VolterHelperIntel" */;
-			buildPhases = (
-				58140210C7505C2D5C6D3C5F /* Sources */,
-				C12C19D2E12B606122C5D827 /* Frameworks */,
-				5C09FA370BCB2CE7B8ED55ED /* CopyFiles */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			fileSystemSynchronizedGroups = (
-				D34D5AF20CEFFCF5A9EAE3E4 /* VolterHelperIntel */,
-				9AD6284A4D6FE20BD6B1C620 /* SharedHelper */,
-			);
-			name = VolterHelperIntel;
-			packageProductDependencies = (
-			);
-			productName = VolterHelperIntel;
-			productReference = 6B3BB8B1F32072A0C5788EAC /* VolterHelperIntel */;
-			productType = "com.apple.product-type.tool";
-		};
 		BEA0E87A2FF9419700C5C4A7 /* Volter */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = BEA0E8862FF9419B00C5C4A7 /* Build configuration list for PBXNativeTarget "Volter" */;
@@ -224,6 +121,7 @@
 				BEA0E8782FF9419700C5C4A7 /* Frameworks */,
 				BEA0E8792FF9419700C5C4A7 /* Resources */,
 				BEA915D230372D1300AFCA7C /* CopyFiles */,
+				0DFA75717F9F89EEC0257009 /* Intel Resources */,
 			);
 			buildRules = (
 			);
@@ -231,8 +129,8 @@
 				BEA915D530372D3D00AFCA7C /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
-				BEA0E87D2FF9419800C5C4A7 /* Volter */,
 				BC7C6B9998C265A1796B46EB /* SharedApp */,
+				BEA0E87D2FF9419800C5C4A7 /* Volter */,
 			);
 			name = Volter;
 			packageProductDependencies = (
@@ -254,8 +152,8 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				BEA915CA303729DF00AFCA7C /* VolterHelper */,
 				9AD6284A4D6FE20BD6B1C620 /* SharedHelper */,
+				BEA915CA303729DF00AFCA7C /* VolterHelper */,
 			);
 			name = VolterHelper;
 			packageProductDependencies = (
@@ -274,12 +172,6 @@
 				LastSwiftUpdateCheck = 2630;
 				LastUpgradeCheck = 2630;
 				TargetAttributes = {
-					0B7C7D5EB9145EF23DB1222B = {
-						CreatedOnToolsVersion = 26.3;
-					};
-					786C1A89D3741AB9DECC68B9 = {
-						CreatedOnToolsVersion = 26.3;
-					};
 					BEA0E87A2FF9419700C5C4A7 = {
 						CreatedOnToolsVersion = 26.3;
 					};
@@ -304,20 +196,11 @@
 			targets = (
 				BEA0E87A2FF9419700C5C4A7 /* Volter */,
 				BEA915C8303729DF00AFCA7C /* VolterHelper */,
-				0B7C7D5EB9145EF23DB1222B /* Volter Intel */,
-				786C1A89D3741AB9DECC68B9 /* VolterHelperIntel */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		0A7855C6A3462FED55EA5299 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		BEA0E8792FF9419700C5C4A7 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -327,21 +210,28 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		0DFA75717F9F89EEC0257009 /* Intel Resources */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "set -euo pipefail\nRES=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\nmkdir -p \"$RES\"\nif [[ \"${ARCHS:-}\" == *x86_64* ]]; then\n  cp -R \"${SRCROOT}/IntelResources/smc\" \"$RES/\"\n  cp -R \"${SRCROOT}/IntelResources/voltageshift\" \"$RES/\"\n  cp -R \"${SRCROOT}/IntelResources/VoltageShift.kext\" \"$RES/\"\nelse\n  rm -rf \"$RES/smc\" \"$RES/voltageshift\" \"$RES/VoltageShift.kext\"\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
-		58140210C7505C2D5C6D3C5F /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		5EB520DA2DF63048645A5BF3 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		BEA0E8772FF9419700C5C4A7 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -364,95 +254,9 @@
 			target = BEA915C8303729DF00AFCA7C /* VolterHelper */;
 			targetProxy = BEA915D430372D3D00AFCA7C /* PBXContainerItemProxy */;
 		};
-		D0ECCDC560C928C2F7D1CFFB /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 786C1A89D3741AB9DECC68B9 /* VolterHelperIntel */;
-			targetProxy = 4BDF7A8FDB4A34C6E6FB7349 /* PBXContainerItemProxy */;
-		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
-		91AE6723B78D1527A19C83DE /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ARCHS = x86_64;
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 42FUNX75XP;
-				ENABLE_APP_SANDBOX = NO;
-				ENABLE_HARDENED_RUNTIME = YES;
-				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
-				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
-				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
-				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphonesimulator*]" = YES;
-				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphoneos*]" = YES;
-				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
-				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
-				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
-				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
-				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
-				MACOSX_DEPLOYMENT_TARGET = 15.7;
-				MARKETING_VERSION = "0.$(VOLTER_VERSION_MINOR)";
-				ONLY_ACTIVE_ARCH = NO;
-				PRODUCT_BUNDLE_IDENTIFIER = com.willuhd.Volter.intel;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				REGISTER_APP_GROUPS = YES;
-				SDKROOT = auto;
-				STRING_CATALOG_GENERATE_SYMBOLS = YES;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
-				SWIFT_APPROACHABLE_CONCURRENCY = YES;
-				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2,7";
-				XROS_DEPLOYMENT_TARGET = 26.2;
-			};
-			name = Debug;
-		};
-		928E310DB8178AA2254B86B9 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ARCHS = x86_64;
-				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = 42FUNX75XP;
-				ENABLE_HARDENED_RUNTIME = YES;
-				MACOSX_DEPLOYMENT_TARGET = 15.7;
-				ONLY_ACTIVE_ARCH = NO;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = macosx;
-				SKIP_INSTALL = YES;
-				SWIFT_APPROACHABLE_CONCURRENCY = YES;
-				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
-			};
-			name = Debug;
-		};
-		A82F379453982E7006BB25C8 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ARCHS = x86_64;
-				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = 42FUNX75XP;
-				ENABLE_HARDENED_RUNTIME = YES;
-				MACOSX_DEPLOYMENT_TARGET = 15.7;
-				ONLY_ACTIVE_ARCH = NO;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = macosx;
-				SKIP_INSTALL = YES;
-				SWIFT_APPROACHABLE_CONCURRENCY = YES;
-				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
-			};
-			name = Release;
-		};
 		BEA0E8842FF9419B00C5C4A7 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -489,7 +293,6 @@
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = 42FUNX75XP;
-				VOLTER_VERSION_MINOR = 1;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -513,6 +316,7 @@
 				ONLY_ACTIVE_ARCH = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				VOLTER_VERSION_MINOR = 1;
 			};
 			name = Debug;
 		};
@@ -552,7 +356,6 @@
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = 42FUNX75XP;
-				VOLTER_VERSION_MINOR = 1;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -568,6 +371,7 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
+				VOLTER_VERSION_MINOR = 1;
 			};
 			name = Release;
 		};
@@ -580,6 +384,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 42FUNX75XP;
 				ENABLE_APP_SANDBOX = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -597,6 +402,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.7;
+				ONLY_ACTIVE_ARCH = NO;
 				MARKETING_VERSION = "0.$(VOLTER_VERSION_MINOR)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.willuhd.Volter;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -623,6 +429,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 42FUNX75XP;
 				ENABLE_APP_SANDBOX = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -689,63 +496,9 @@
 			};
 			name = Release;
 		};
-		CC8B52242A46BA6C3DD11CFB /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ARCHS = x86_64;
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 42FUNX75XP;
-				ENABLE_APP_SANDBOX = NO;
-				ENABLE_HARDENED_RUNTIME = YES;
-				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
-				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
-				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
-				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphonesimulator*]" = YES;
-				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphoneos*]" = YES;
-				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
-				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
-				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
-				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
-				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
-				MACOSX_DEPLOYMENT_TARGET = 15.7;
-				MARKETING_VERSION = "0.$(VOLTER_VERSION_MINOR)";
-				ONLY_ACTIVE_ARCH = NO;
-				PRODUCT_BUNDLE_IDENTIFIER = com.willuhd.Volter.intel;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				REGISTER_APP_GROUPS = YES;
-				SDKROOT = auto;
-				STRING_CATALOG_GENERATE_SYMBOLS = YES;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
-				SWIFT_APPROACHABLE_CONCURRENCY = YES;
-				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2,7";
-				XROS_DEPLOYMENT_TARGET = 26.2;
-			};
-			name = Release;
-		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		82489950B8E3BB74D8705195 /* Build configuration list for PBXNativeTarget "VolterHelperIntel" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				928E310DB8178AA2254B86B9 /* Debug */,
-				A82F379453982E7006BB25C8 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
 		BEA0E8762FF9419700C5C4A7 /* Build configuration list for PBXProject "Volter" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -769,15 +522,6 @@
 			buildConfigurations = (
 				BEA915CD303729DF00AFCA7C /* Debug */,
 				BEA915CE303729DF00AFCA7C /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		D6FA7B5213E4CA99885F9A50 /* Build configuration list for PBXNativeTarget "Volter Intel" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				91AE6723B78D1527A19C83DE /* Debug */,
-				CC8B52242A46BA6C3DD11CFB /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

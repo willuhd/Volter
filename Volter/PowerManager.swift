@@ -2,14 +2,14 @@
 //  PowerManager.swift
 //  Volter
 //
-//  Apple Silicon edition: CPU fixed-frequency control gated by the
-//  cluster power-down sysctl, plus sleep/stealth policy.
+//  Apple Silicon and Intel power managers, selected at compile time by architecture.
 //
 
 import Foundation
 import IOKit
 import Darwin
 
+#if arch(arm64)
 class PowerManager {
     static let shared = PowerManager()
     private init() {}
@@ -309,3 +309,33 @@ class PowerManager {
         PrivilegedHelperManager.shared.restoreAllCPUFixedFreq()
     }
 }
+
+#elseif arch(x86_64)
+class PowerManager {
+    static let shared = PowerManager()
+    private init() {}
+
+    typealias PowerPolicyStatus = SleepPolicyStatus
+
+    func applySettings(turbo: Bool, powerLimit: Double, fanSpeed: Double) -> Bool {
+        PrivilegedHelperManager.shared.apply(
+            turbo: turbo,
+            powerLimit: powerLimit,
+            fanSpeed: fanSpeed
+        )
+    }
+
+    func readDisableSleep() -> Bool? {
+        SleepPolicy.readDisableSleep()
+    }
+
+    func setDisableSleep(_ enabled: Bool) -> PowerPolicyStatus? {
+        SleepPolicy.setDisableSleep(enabled)
+    }
+
+    func setStealth(_ enabled: Bool) -> PowerPolicyStatus? {
+        SleepPolicy.setStealth(enabled)
+    }
+}
+
+#endif
