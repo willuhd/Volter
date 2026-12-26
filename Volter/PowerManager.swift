@@ -2,20 +2,32 @@
 //  PowerManager.swift
 //  Volter
 //
-//  Apple Silicon and Intel power managers, selected at compile time by architecture.
+//  Shared sleep/stealth policy plus platform-specific power controls.
 //
 
 import Foundation
 import IOKit
 import Darwin
 
-#if arch(arm64)
 class PowerManager {
     static let shared = PowerManager()
     private init() {}
 
     typealias PowerPolicyStatus = SleepPolicyStatus
 
+    func readDisableSleep() -> Bool? {
+        SleepPolicy.readDisableSleep()
+    }
+
+    func setDisableSleep(_ enabled: Bool) -> PowerPolicyStatus? {
+        SleepPolicy.setDisableSleep(enabled)
+    }
+
+    func setStealth(_ enabled: Bool) -> PowerPolicyStatus? {
+        SleepPolicy.setStealth(enabled)
+    }
+
+#if arch(arm64)
     struct CPUDomain: Identifiable {
         let name: String
         let label: String
@@ -24,11 +36,6 @@ class PowerManager {
         let isOnline: Bool
         let state: String
         var id: String { name }
-    }
-
-    /// Reads the system-wide sleep override directly from IOPMrootDomain.
-    func readDisableSleep() -> Bool? {
-        SleepPolicy.readDisableSleep()
     }
 
     /// Reads kern.suspend_cluster_powerdown. True means cluster power-down is
@@ -44,14 +51,6 @@ class PowerManager {
 
     func setCoreParkingDisabled(_ disabled: Bool) -> Bool? {
         PrivilegedHelperManager.shared.setCoreParkingDisabled(disabled)
-    }
-
-    func setDisableSleep(_ enabled: Bool) -> PowerPolicyStatus? {
-        SleepPolicy.setDisableSleep(enabled)
-    }
-
-    func setStealth(_ enabled: Bool) -> PowerPolicyStatus? {
-        SleepPolicy.setStealth(enabled)
     }
 
     // MARK: - CPU fixed-frequency lock (ApplePMGR%sFixedFreq)
@@ -308,15 +307,8 @@ class PowerManager {
     func restoreAllCPUFixedFreq() -> Bool {
         PrivilegedHelperManager.shared.restoreAllCPUFixedFreq()
     }
-}
 
 #elseif arch(x86_64)
-class PowerManager {
-    static let shared = PowerManager()
-    private init() {}
-
-    typealias PowerPolicyStatus = SleepPolicyStatus
-
     func applySettings(turbo: Bool, powerLimit: Double, fanSpeed: Double) -> Bool {
         PrivilegedHelperManager.shared.apply(
             turbo: turbo,
@@ -325,17 +317,5 @@ class PowerManager {
         )
     }
 
-    func readDisableSleep() -> Bool? {
-        SleepPolicy.readDisableSleep()
-    }
-
-    func setDisableSleep(_ enabled: Bool) -> PowerPolicyStatus? {
-        SleepPolicy.setDisableSleep(enabled)
-    }
-
-    func setStealth(_ enabled: Bool) -> PowerPolicyStatus? {
-        SleepPolicy.setStealth(enabled)
-    }
-}
-
 #endif
+}

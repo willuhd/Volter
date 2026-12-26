@@ -2,29 +2,37 @@
 //  ContentView.swift
 //  Volter
 //
-//  Apple Silicon and Intel UI, selected at compile time by architecture.
+//  Shared app shell with platform-specific content selected by architecture.
 //
 
 import SwiftUI
 import AppKit
 import Combine
 
-#if arch(arm64)
 struct ContentView: View {
     @State private var showingSettings = false
-    @State private var isApplying = false // Tracking backend execution state
+    @State private var isApplying = false
     @State private var disableSleep = false
     @State private var stealth = false
     @State private var baseDisableSleep = false
     @State private var baseStealth = false
-    @State private var coreParkingDisabled = false
-    @State private var baseCoreParkingDisabled = false
     @State private var powerError: String? = nil
 
+    #if arch(arm64)
+    @State private var coreParkingDisabled = false
+    @State private var baseCoreParkingDisabled = false
     @State private var cpuDomains: [PowerManager.CPUDomain] = []
     @State private var cpuTargets: [String: Int64] = [:]
     @State private var baseCPUTargets: [String: Int64] = [:]
     @State private var expandedCPUType: String? = nil
+    #elseif arch(x86_64)
+    @State private var turbo = false
+    @State private var powerLimit: Double = 14.0
+    @State private var fanSpeed: Double = 0
+    @State private var baseTurbo = false
+    @State private var basePowerLimit: Double = 14.0
+    @State private var baseFanSpeed: Double = 0
+    #endif
 
     private let cpuRefreshTimer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
@@ -33,7 +41,9 @@ struct ContentView: View {
     private let switchColumnWidth: CGFloat = 32
     private let rowHeight: CGFloat = 22
     private let controlHeight: CGFloat = 18
+    private let settingsBodyHeight: CGFloat = 44
 
+    #if arch(arm64)
     private let cpuChevronWidth: CGFloat = 12
     private let cpuLabelWidth: CGFloat = 60
     private let cpuClusterIndent: CGFloat = 10
@@ -43,14 +53,12 @@ struct ContentView: View {
     private let cpuClusterRowHeight: CGFloat = 20
     private let cpuClusterRowSpacing: CGFloat = 1
     private let cpuClusterSliderInset: CGFloat = 8
-    private let settingsBodyHeight: CGFloat = 44
+    #endif
 
     private var contentWidth: CGFloat { 290 - horizontalPadding * 2 }
-    private var cpuSliderWidth: CGFloat { contentWidth - cpuChevronWidth - cpuLabelWidth - cpuReadoutWidth }
 
-    private var hasPowerChanges: Bool {
-        disableSleep != baseDisableSleep || stealth != baseStealth
-    }
+    #if arch(arm64)
+    private var cpuSliderWidth: CGFloat { contentWidth - cpuChevronWidth - cpuLabelWidth - cpuReadoutWidth }
 
     private var hasCoreParkingChanges: Bool {
         coreParkingDisabled != baseCoreParkingDisabled
@@ -64,10 +72,6 @@ struct ContentView: View {
             let base = baseCPUTargets[domain.name] ?? domain.currentMHz
             return target != base
         }
-    }
-
-    private var hasPendingChanges: Bool {
-        hasPowerChanges || hasCoreParkingChanges || hasCPUChanges
     }
 
     private var cpuGroups: [CPUGroup] {
@@ -104,31 +108,68 @@ struct ContentView: View {
         }
         return 24 + 8 + 12
     }
+    #elseif arch(x86_64)
+    private var hasChanges: Bool {
+        turbo != baseTurbo ||
+        abs(powerLimit - basePowerLimit) > 0.001 ||
+        abs(fanSpeed - baseFanSpeed) > 0.001 ||
+        disableSleep != baseDisableSleep ||
+        stealth != baseStealth
+    }
+    #endif
 
-    private var contentHeight: CGFloat {
-        showingSettings ? 38 + settingsBodyHeight : 38 + bodyHeight
+    private var hasPowerChanges: Bool {
+        disableSleep != baseDisableSleep || stealth != baseStealth
     }
 
-    static var defaultContentHeight: CGFloat { 82 }
-    
+    private var hasPendingChanges: Bool {
+        #if arch(arm64)
+        return hasPowerChanges || hasCoreParkingChanges || hasCPUChanges
+        #elseif arch(x86_64)
+        return hasChanges
+        #endif
+    }
+
+    private var mainBodyHeight: CGFloat {
+        #if arch(arm64)
+        return bodyHeight
+        #elseif arch(x86_64)
+        return 64
+        #endif
+    }
+
+    private var contentHeight: CGFloat {
+        showingSettings ? 38 + settingsBodyHeight : 38 + mainBodyHeight
+    }
+
+    static var defaultContentHeight: CGFloat {
+        #if arch(arm64)
+        return 82
+        #elseif arch(x86_64)
+        return 102
+        #endif
+    }
+
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .topLeading) {
-                
-                // 1. Static Header Row: Explicitly sized to 290px to lock all elements in place
                 HStack(spacing: 8) {
-                    // Main view exposes the sleep policy; settings shows the about panel.
                     if showingSettings {
-                        AboutPanel()
+                        aboutPanel
                             .transition(.opacity)
                         Spacer()
                     } else {
+                        #if arch(arm64)
                         powerHeaderControls
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .transition(.opacity)
+                        #elseif arch(x86_64)
+                        intelHeaderControls
+                            .transition(.opacity)
+                        Spacer(minLength: 0)
+                        #endif
                     }
-                    
-                    // Single top-right button: gear <-> blue check (settings only when no pending changes)
+
                     HeaderActionButton(
                         isApplying: isApplying,
                         showingSettings: showingSettings,
@@ -150,29 +191,30 @@ struct ContentView: View {
                 .padding(.horizontal, horizontalPadding)
                 .frame(width: 290, height: 24)
                 .padding(.top, 12)
-                
-                // 2. Sliding Body Container (Centered vertically within the remaining frame)
+
                 HStack(alignment: .top, spacing: 0) {
                     mainBody
-                        .frame(width: 290, height: bodyHeight)
+                        .frame(width: 290, height: mainBodyHeight)
                         .disabled(isApplying)
-                    
+
                     settingsBody
                         .frame(width: 290, height: settingsBodyHeight)
                 }
-                .frame(width: 580, height: max(bodyHeight, settingsBodyHeight), alignment: .topLeading)
+                .frame(width: 580, height: max(mainBodyHeight, settingsBodyHeight), alignment: .topLeading)
                 .offset(x: showingSettings ? -290 : 0)
                 .offset(y: 38)
             }
             .frame(width: 290, height: proxy.size.height, alignment: .topLeading)
-            .clipped() // Prevents sliding views from rendering outside the window boundaries
+            .clipped()
         }
         .frame(width: 290)
         .task {
             ClamshellMonitor.shared.start()
             refreshPowerPolicy()
+            #if arch(arm64)
             refreshCoreParking()
             refreshCPUStatus(force: true)
+            #endif
         }
         .onAppear {
             postContentHeight()
@@ -181,24 +223,35 @@ struct ContentView: View {
             postContentHeight()
         }
         .onReceive(NotificationCenter.default.publisher(for: .volterLidOpened)) { _ in
-            // Stealth: lid opened → lock the screen, keep the system awake
-            // so remote sessions survive. No-op unless stealth is armed.
             if stealth {
                 ScreenLock.lock()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWorkspace.didWakeNotification)) { _ in
             refreshPowerPolicy()
+            #if arch(arm64)
             refreshCoreParking()
             refreshCPUStatus()
+            #endif
         }
         .onReceive(cpuRefreshTimer) { _ in
+            #if arch(arm64)
             if coreParkingDisabled {
                 refreshCPUStatus()
             }
+            #endif
         }
     }
-    
+
+    private var aboutPanel: some View {
+        #if arch(arm64)
+        return AboutPanel()
+        #elseif arch(x86_64)
+        return AboutPanel(variant: "Intel")
+        #endif
+    }
+
+#if arch(arm64)
     private var powerHeaderControls: some View {
         SleepStealthControls(
             disableSleep: disableSleep,
@@ -218,6 +271,7 @@ struct ContentView: View {
     }
 
     // MARK: - Main Panel View
+
     private var mainBody: some View {
         VStack(spacing: 0) {
             coreParkingRow
@@ -512,26 +566,6 @@ struct ContentView: View {
         }
     }
 
-    private func postContentHeight() {
-        NotificationCenter.default.post(
-            name: .volterContentHeightChanged,
-            object: nil,
-            userInfo: ["height": contentHeight]
-        )
-    }
-
-    // MARK: - Settings Panel View
-    private var settingsBody: some View {
-        VStack(spacing: 8) {
-            Spacer()
-            SettingsQuitButton()
-            Spacer()
-        }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
-    }
-    
-    // MARK: - Controller Actions
     private func refreshCoreParking() {
         DispatchQueue.global(qos: .userInitiated).async {
             let actual = PowerManager.shared.readCoreParkingDisabled()
@@ -577,254 +611,7 @@ struct ContentView: View {
         }
     }
 
-    private func refreshPowerPolicy() {
-        DispatchQueue.global(qos: .userInitiated).async {
-            let actual = PowerManager.shared.readDisableSleep()
-            DispatchQueue.main.async {
-                guard let actual, !hasPowerChanges else { return }
-                disableSleep = actual
-                stealth = false
-                baseDisableSleep = actual
-                baseStealth = false
-                powerError = nil
-            }
-        }
-    }
-
-    private func setPendingDisableSleep(_ enabled: Bool) {
-        disableSleep = enabled
-        if !enabled { stealth = false }
-        powerError = nil
-    }
-
-    private func setPendingStealth(_ enabled: Bool) {
-        guard disableSleep else { return }
-        stealth = enabled
-        powerError = nil
-    }
-
-    private func applyChanges() {
-        guard !isApplying else { return }
-        guard hasPendingChanges else { return }
-
-        isApplying = true
-        let targetDisableSleep = disableSleep
-        let targetStealth = stealth
-        let disableChanged = targetDisableSleep != baseDisableSleep
-        let stealthChanged = targetStealth != baseStealth
-        let targetCoreParkingDisabled = coreParkingDisabled
-        let coreParkingChanged = targetCoreParkingDisabled != baseCoreParkingDisabled
-        let cpuChanges: [(domain: String, mhz: Int64)] = targetCoreParkingDisabled ? cpuDomains.compactMap { domain in
-            guard domain.isOnline else { return nil }
-            let target = cpuTargets[domain.name] ?? domain.currentMHz
-            let base = baseCPUTargets[domain.name] ?? domain.currentMHz
-            return target != base ? (domain.name, target) : nil
-        } : []
-
-        DispatchQueue.global(qos: .userInitiated).async {
-            var coreParkingFailed = false
-            var cpuFailed = false
-
-            if coreParkingChanged {
-                if PowerManager.shared.setCoreParkingDisabled(targetCoreParkingDisabled) != targetCoreParkingDisabled {
-                    coreParkingFailed = true
-                }
-            }
-
-            if targetCoreParkingDisabled && !coreParkingFailed {
-                for change in cpuChanges {
-                    if !PowerManager.shared.applyCPUFixedFreq(domain: change.domain, mhz: change.mhz) {
-                        cpuFailed = true
-                        break
-                    }
-                }
-            }
-
-            let updatedCPU = (coreParkingFailed || (!coreParkingChanged && cpuChanges.isEmpty))
-                ? nil
-                : PowerManager.shared.readCPUStatus()
-
-            var powerStatus: PowerManager.PowerPolicyStatus?
-            var powerFailed = false
-
-            if disableChanged {
-                powerStatus = PowerManager.shared.setDisableSleep(targetDisableSleep)
-                powerFailed = powerStatus == nil
-            }
-            if stealthChanged && !powerFailed {
-                powerStatus = PowerManager.shared.setStealth(targetStealth)
-                powerFailed = powerStatus == nil
-            }
-
-            DispatchQueue.main.async {
-                isApplying = false
-
-                if coreParkingChanged {
-                    if coreParkingFailed {
-                        coreParkingDisabled = baseCoreParkingDisabled
-                    } else {
-                        baseCoreParkingDisabled = targetCoreParkingDisabled
-                        coreParkingDisabled = targetCoreParkingDisabled
-                    }
-                }
-                if !targetCoreParkingDisabled {
-                    cpuTargets = baseCPUTargets
-                    expandedCPUType = nil
-                }
-
-                if let updatedCPU {
-                    cpuDomains = updatedCPU
-                    var targets: [String: Int64] = [:]
-                    for domain in updatedCPU {
-                        targets[domain.name] = domain.currentMHz
-                    }
-                    cpuTargets = targets
-                    baseCPUTargets = targets
-                }
-
-                if !powerFailed, powerStatus != nil {
-                    disableSleep = targetDisableSleep
-                    stealth = targetStealth
-                    baseDisableSleep = targetDisableSleep
-                    baseStealth = targetStealth
-                    powerError = nil
-                } else if powerFailed {
-                    powerError = "Could not apply sleep policy"
-                }
-                if coreParkingFailed {
-                    powerError = "Could not change core parking"
-                } else if cpuFailed {
-                    powerError = "Could not apply CPU frequency"
-                } else if !cpuChanges.isEmpty && !powerFailed {
-                    powerError = nil
-                }
-            }
-        }
-    }
-}
-
-struct CPUGroup: Identifiable {
-    let label: String
-    let domains: [PowerManager.CPUDomain]
-    var id: String { label }
-}
-
 #elseif arch(x86_64)
-struct ContentView: View {
-    @State private var turbo = false
-    @State private var powerLimit: Double = 14.0
-    @State private var fanSpeed: Double = 0
-    @State private var disableSleep = false
-    @State private var stealth = false
-
-    @State private var baseTurbo = false
-    @State private var basePowerLimit: Double = 14.0
-    @State private var baseFanSpeed: Double = 0
-    @State private var baseDisableSleep = false
-    @State private var baseStealth = false
-
-    @State private var showingSettings = false
-    @State private var isApplying = false
-    @State private var hasPendingChanges = false
-    @State private var powerError: String? = nil
-
-    private let mainBodyHeight: CGFloat = 64
-    private let settingsBodyHeight: CGFloat = 44
-
-    private var hasChanges: Bool {
-        turbo != baseTurbo ||
-        abs(powerLimit - basePowerLimit) > 0.001 ||
-        abs(fanSpeed - baseFanSpeed) > 0.001 ||
-        disableSleep != baseDisableSleep ||
-        stealth != baseStealth
-    }
-
-    private var contentHeight: CGFloat {
-        showingSettings ? 38 + settingsBodyHeight : 38 + mainBodyHeight
-    }
-
-    static var defaultContentHeight: CGFloat { 102 }
-
-    var body: some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .topLeading) {
-                HStack(spacing: 0) {
-                    if showingSettings {
-                        AboutPanel(variant: "Intel")
-                            .transition(.opacity)
-                    } else {
-                        intelHeaderControls
-                            .transition(.opacity)
-                    }
-
-                    Spacer()
-
-                    HeaderActionButton(
-                        isApplying: isApplying,
-                        showingSettings: showingSettings,
-                        hasPendingChanges: hasPendingChanges
-                    ) {
-                        if showingSettings {
-                            withAnimation(.easeInOut(duration: 0.25)) {
-                                showingSettings = false
-                            }
-                        } else if hasPendingChanges {
-                            applyChanges()
-                        } else {
-                            withAnimation(.easeInOut(duration: 0.25)) {
-                                showingSettings = true
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 16)
-                .frame(width: 290, height: 24)
-                .padding(.top, 12)
-
-                HStack(alignment: .top, spacing: 0) {
-                    mainBody
-                        .frame(width: 290, height: mainBodyHeight)
-                        .disabled(isApplying)
-
-                    settingsBody
-                        .frame(width: 290, height: settingsBodyHeight)
-                }
-                .frame(width: 580, height: max(mainBodyHeight, settingsBodyHeight), alignment: .topLeading)
-                .offset(x: showingSettings ? -290 : 0)
-                .offset(y: 38)
-            }
-            .frame(width: 290, height: proxy.size.height, alignment: .topLeading)
-            .clipped()
-        }
-        .frame(width: 290)
-        .task {
-            ClamshellMonitor.shared.start()
-            refreshPowerPolicy()
-        }
-        .onAppear {
-            postContentHeight()
-        }
-        .onChange(of: contentHeight) { _, _ in
-            postContentHeight()
-        }
-        .onChange(of: hasChanges) { _, newValue in
-            if newValue { hasPendingChanges = true }
-        }
-        .onChange(of: turbo) { _, _ in if hasChanges { hasPendingChanges = true } }
-        .onChange(of: powerLimit) { _, _ in if hasChanges { hasPendingChanges = true } }
-        .onChange(of: fanSpeed) { _, _ in if hasChanges { hasPendingChanges = true } }
-        .onChange(of: disableSleep) { _, _ in if hasChanges { hasPendingChanges = true } }
-        .onChange(of: stealth) { _, _ in if hasChanges { hasPendingChanges = true } }
-        .onReceive(NotificationCenter.default.publisher(for: .volterLidOpened)) { _ in
-            if stealth {
-                ScreenLock.lock()
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSWorkspace.didWakeNotification)) { _ in
-            refreshPowerPolicy()
-        }
-    }
-
     private var intelHeaderControls: some View {
         HStack(spacing: 4) {
             Toggle("", isOn: Binding(
@@ -919,6 +706,13 @@ struct ContentView: View {
         .frame(width: 290, height: mainBodyHeight, alignment: .top)
     }
 
+    private func setPendingTurbo(_ enabled: Bool) {
+        turbo = enabled
+        powerError = nil
+    }
+
+#endif
+
     private var settingsBody: some View {
         VStack(spacing: 8) {
             Spacer()
@@ -927,12 +721,20 @@ struct ContentView: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
-        .frame(width: 290, height: settingsBodyHeight, alignment: .top)
     }
 
-    private func setPendingTurbo(_ enabled: Bool) {
-        turbo = enabled
-        powerError = nil
+    private func refreshPowerPolicy() {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let actual = PowerManager.shared.readDisableSleep()
+            DispatchQueue.main.async {
+                guard let actual, !hasPowerChanges else { return }
+                disableSleep = actual
+                stealth = false
+                baseDisableSleep = actual
+                baseStealth = false
+                powerError = nil
+            }
+        }
     }
 
     private func setPendingDisableSleep(_ enabled: Bool) {
@@ -947,20 +749,6 @@ struct ContentView: View {
         powerError = nil
     }
 
-    private func refreshPowerPolicy() {
-        DispatchQueue.global(qos: .userInitiated).async {
-            let actual = PowerManager.shared.readDisableSleep()
-            DispatchQueue.main.async {
-                guard let actual, !hasChanges else { return }
-                disableSleep = actual
-                stealth = false
-                baseDisableSleep = actual
-                baseStealth = false
-                powerError = nil
-            }
-        }
-    }
-
     private func postContentHeight() {
         NotificationCenter.default.post(
             name: .volterContentHeightChanged,
@@ -969,22 +757,57 @@ struct ContentView: View {
         )
     }
 
+    // MARK: - Settings Panel View
+
     private func applyChanges() {
         guard !isApplying else { return }
-        isApplying = true
+        guard hasPendingChanges else { return }
 
-        let targetTurbo = turbo
-        let targetPowerLimit = powerLimit
-        let targetFanSpeed = fanSpeed
+        isApplying = true
         let targetDisableSleep = disableSleep
         let targetStealth = stealth
-        let settingsChanged = targetTurbo != baseTurbo
-            || abs(targetPowerLimit - basePowerLimit) > 0.001
-            || abs(targetFanSpeed - baseFanSpeed) > 0.001
         let disableChanged = targetDisableSleep != baseDisableSleep
         let stealthChanged = targetStealth != baseStealth
 
+        #if arch(arm64)
+        let targetCoreParkingDisabled = coreParkingDisabled
+        let coreParkingChanged = targetCoreParkingDisabled != baseCoreParkingDisabled
+        let cpuChanges: [(domain: String, mhz: Int64)] = targetCoreParkingDisabled ? cpuDomains.compactMap { domain in
+            guard domain.isOnline else { return nil }
+            let target = cpuTargets[domain.name] ?? domain.currentMHz
+            let base = baseCPUTargets[domain.name] ?? domain.currentMHz
+            return target != base ? (domain.name, target) : nil
+        } : []
+        #elseif arch(x86_64)
+        let targetTurbo = turbo
+        let targetPowerLimit = powerLimit
+        let targetFanSpeed = fanSpeed
+        let settingsChanged = targetTurbo != baseTurbo
+            || abs(targetPowerLimit - basePowerLimit) > 0.001
+            || abs(targetFanSpeed - baseFanSpeed) > 0.001
+        #endif
+
         DispatchQueue.global(qos: .userInitiated).async {
+            #if arch(arm64)
+            var coreParkingFailed = false
+            var cpuFailed = false
+            if coreParkingChanged {
+                if PowerManager.shared.setCoreParkingDisabled(targetCoreParkingDisabled) != targetCoreParkingDisabled {
+                    coreParkingFailed = true
+                }
+            }
+            if targetCoreParkingDisabled && !coreParkingFailed {
+                for change in cpuChanges {
+                    if !PowerManager.shared.applyCPUFixedFreq(domain: change.domain, mhz: change.mhz) {
+                        cpuFailed = true
+                        break
+                    }
+                }
+            }
+            let updatedCPU = (coreParkingFailed || (!coreParkingChanged && cpuChanges.isEmpty))
+                ? nil
+                : PowerManager.shared.readCPUStatus()
+            #elseif arch(x86_64)
             var settingsOK = true
             if settingsChanged {
                 settingsOK = PowerManager.shared.applySettings(
@@ -993,6 +816,7 @@ struct ContentView: View {
                     fanSpeed: targetFanSpeed
                 )
             }
+            #endif
 
             var powerStatus: PowerManager.PowerPolicyStatus?
             var powerFailed = false
@@ -1007,6 +831,30 @@ struct ContentView: View {
 
             DispatchQueue.main.async {
                 isApplying = false
+
+                #if arch(arm64)
+                if coreParkingChanged {
+                    if coreParkingFailed {
+                        coreParkingDisabled = baseCoreParkingDisabled
+                    } else {
+                        baseCoreParkingDisabled = targetCoreParkingDisabled
+                        coreParkingDisabled = targetCoreParkingDisabled
+                    }
+                }
+                if !targetCoreParkingDisabled {
+                    cpuTargets = baseCPUTargets
+                    expandedCPUType = nil
+                }
+                if let updatedCPU {
+                    cpuDomains = updatedCPU
+                    var targets: [String: Int64] = [:]
+                    for domain in updatedCPU {
+                        targets[domain.name] = domain.currentMHz
+                    }
+                    cpuTargets = targets
+                    baseCPUTargets = targets
+                }
+                #elseif arch(x86_64)
                 if settingsOK {
                     baseTurbo = targetTurbo
                     basePowerLimit = targetPowerLimit
@@ -1018,13 +866,26 @@ struct ContentView: View {
                         fanSpeed = baseFanSpeed
                     }
                 }
+                #endif
+
                 if !powerFailed, powerStatus != nil {
                     disableSleep = targetDisableSleep
                     stealth = targetStealth
                     baseDisableSleep = targetDisableSleep
                     baseStealth = targetStealth
                 }
-                hasPendingChanges = !settingsOK || powerFailed
+
+                #if arch(arm64)
+                if coreParkingFailed {
+                    powerError = "Could not change core parking"
+                } else if cpuFailed {
+                    powerError = "Could not apply CPU frequency"
+                } else if powerFailed {
+                    powerError = "Could not apply sleep policy"
+                } else {
+                    powerError = nil
+                }
+                #elseif arch(x86_64)
                 if !settingsOK {
                     powerError = "Could not apply settings"
                 } else if powerFailed {
@@ -1032,9 +893,16 @@ struct ContentView: View {
                 } else {
                     powerError = nil
                 }
+                #endif
             }
         }
     }
 }
 
+#if arch(arm64)
+struct CPUGroup: Identifiable {
+    let label: String
+    let domains: [PowerManager.CPUDomain]
+    var id: String { label }
+}
 #endif
