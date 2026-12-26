@@ -1,8 +1,10 @@
 //
 //  main.swift
-//  VolterHelper
+//  VolterHelper - Privileged helper daemon (runs as root)
 //
-//  Apple Silicon and Intel privileged helpers, selected at compile time by architecture.
+//  Apple Silicon and Intel helpers share the socket protocol, request loop,
+//  and sleep/stealth policy; only the platform-specific operations are
+//  selected at compile time by architecture.
 //
 
 import Foundation
@@ -10,6 +12,27 @@ import Dispatch
 import IOKit
 import IOKit.pwr_mgt
 import Darwin
+
+// MARK: - JSON Protocol
+
+struct ApplyRequest: Codable {
+    let token: String
+    let op: String?
+    let enabled: Bool?
+    let cpuDomain: String?
+    let cpuMHz: Int64?
+    let turbo: Bool?
+    let powerLimit: Double?
+    let fanSpeed: Double?
+}
+
+struct ApplyResponse: Codable {
+    let success: Bool
+    let message: String
+    let sleepDisabled: Bool?
+    let stealthEnabled: Bool?
+    let clusterPowerdownSuspended: Bool?
+}
 
 #if arch(arm64)
 // MARK: - Core Parking (kern.suspend_cluster_powerdown)
@@ -349,330 +372,70 @@ func setCoreParkingDisabled(_ disabled: Bool) -> (Bool, String) {
     return (true, "core parking enabled")
 }
 
-// MARK: - JSON Protocol
-
-struct ApplyRequest: Codable {
-    let token: String
-    let op: String? // "setDisableSleep" | "setStealth" | "setCoreParkingDisabled" | "setCPUFixedFreq" | "restoreAllCPUFixedFreq" | "exit"
-    let enabled: Bool?
-    let cpuDomain: String?
-    let cpuMHz: Int64?
-}
-
-struct ApplyResponse: Codable {
-    let success: Bool
-    let message: String
-    let sleepDisabled: Bool?
-    let stealthEnabled: Bool?
-    let clusterPowerdownSuspended: Bool?
-}
-
-// MARK: - Socket helpers
-
-func writeAll(fd: Int32, data: Data) -> Bool {
-    var written = 0
-    let total = data.count
-    if total == 0 { return true }
-    return data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Bool in
-        guard let base = raw.baseAddress else { return false }
-        while written < total {
-            let n = write(fd, base.advanced(by: written), total - written)
-            if n <= 0 { return false }
-            written += n
-        }
-        return true
-    }
-}
-
-func readAll(fd: Int32, count: Int) -> Data? {
-    var buf = Data(count: count)
-    var readSoFar = 0
-    var success = false
-    let ok = buf.withUnsafeMutableBytes { (raw: UnsafeMutableRawBufferPointer) -> Bool in
-        guard let base = raw.baseAddress else { return false }
-        while readSoFar < count {
-            let n = read(fd, base.advanced(by: readSoFar), count - readSoFar)
-            if n <= 0 { return false }
-            readSoFar += n
-        }
-        return true
-    }
-    success = ok
-    return success ? buf : nil
-}
-
-func writeFrame(fd: Int32, data: Data) -> Bool {
-    var lenBE = UInt32(data.count).bigEndian
-    let lenData = withUnsafeBytes(of: &lenBE) { Data($0) }
-    if !writeAll(fd: fd, data: lenData) { return false }
-    if data.count > 0 && !writeAll(fd: fd, data: data) { return false }
-    return true
-}
-
-func readFrame(fd: Int32) -> Data? {
-    guard let lenData = readAll(fd: fd, count: 4) else { return nil }
-    let len = lenData.withUnsafeBytes { $0.load(as: UInt32.self).bigEndian }
-    if len > 1024*1024 { return nil }
-    if len == 0 { return Data() }
-    return readAll(fd: fd, count: Int(len))
-}
-
-func sendResponse(fd: Int32, success: Bool, message: String) {
-    let power = powerPolicy.status()
-    let resp = ApplyResponse(
-        success: success,
-        message: message,
-        sleepDisabled: power.disableSleep,
-        stealthEnabled: power.stealth,
-        clusterPowerdownSuspended: readSuspendClusterPowerdown().map { $0 != 0 }
-    )
-    if let data = try? JSONEncoder().encode(resp) {
-        _ = writeFrame(fd: fd, data: data)
-    }
-    fputs("[helper] done success=\(success) \(message)\n", stderr)
-}
-
-// MARK: - Main
-
-func printUsage() {
-    fputs("Usage: VolterHelper --daemon --ppid <pid> --socket <path> --token <token>\n", stderr)
-}
-
-var socketPath: String?
-var ppid: Int32 = 0
-var token: String?
-
-var idx = 1
-while idx < CommandLine.arguments.count {
-    let arg = CommandLine.arguments[idx]
-    switch arg {
-    case "--daemon": break
-    case "--ppid":
-        idx += 1; if idx < CommandLine.arguments.count { ppid = Int32(CommandLine.arguments[idx]) ?? 0 }
-    case "--socket":
-        idx += 1; if idx < CommandLine.arguments.count { socketPath = CommandLine.arguments[idx] }
-    case "--token":
-        idx += 1; if idx < CommandLine.arguments.count { token = CommandLine.arguments[idx] }
-    default: break
-    }
-    idx += 1
-}
-
-if CommandLine.arguments.contains("--cpu-status") {
-    let suspend = readSuspendClusterPowerdown()
-    print("suspend_cluster_powerdown=\(suspend.map(String.init) ?? "unknown") coreParkingDisabled=\(suspend == 1)")
-    let clusters = cpuClusters()
-    for info in cpuDomainInfos() {
-        let current = cpuReadFixedFreq(domain: info.name) ?? 0
-        let states = info.states.map(String.init).joined(separator: ",")
-        let online = cpuDomainOnline(name: info.name, clusters: clusters)
-        let state = online == nil ? "unknown" : (online! ? "online" : "offline")
-        print("\(info.name) current=\(current) state=\(state) states=[\(states)]")
-    }
-    exit(0)
-}
-
-guard let sockPath = socketPath, !sockPath.isEmpty, let expectedToken = token, !expectedToken.isEmpty else {
-    printUsage()
-    exit(1)
-}
-if ppid == 0 { ppid = getppid() }
-
 let originalSuspendClusterPowerdown = readSuspendClusterPowerdown()
 var suspendClusterPowerdownChangedByVolter = false
-if let original = originalSuspendClusterPowerdown {
-    fputs("[helper] kern.suspend_cluster_powerdown=\(original) at startup\n", stderr)
-} else {
-    fputs("[helper] WARNING: unable to read kern.suspend_cluster_powerdown\n", stderr)
+
+func currentClusterPowerdownSuspended() -> Bool? {
+    readSuspendClusterPowerdown().map { $0 != 0 }
 }
 
-// Setup signal handler to clean up socket
-var globalSocketPathForCleanup = sockPath
-func cleanupAndExit(_ code: Int32) -> Never {
-    // Restore every Volter-owned policy before removing the helper endpoint.
+func platformStartup() {}
+
+func platformCleanup() {
     _ = restoreAllCPUFixedFreq()
     if suspendClusterPowerdownChangedByVolter, let original = originalSuspendClusterPowerdown {
         _ = setSuspendClusterPowerdown(original)
     }
-    powerPolicy.cleanup()
-    unlink(globalSocketPathForCleanup)
-    exit(code)
 }
-// Signal handling via parent watchdog; socket removed in cleanupAndExit
-// Keep SIGTERM handler simple using Swift's signal with global var
-signal(SIGTERM, SIG_IGN)
-signal(SIGINT, SIG_IGN)
 
-// Remove stale socket if present and not in use
-if FileManager.default.fileExists(atPath: sockPath) {
-    // Try to connect - if success, another helper is alive
-    let probe = socket(AF_UNIX, SOCK_STREAM, 0)
-    var addr = sockaddr_un()
-    addr.sun_family = sa_family_t(AF_UNIX)
-    strncpy(&addr.sun_path.0, sockPath, MemoryLayout.size(ofValue: addr.sun_path) - 1)
-    let ret = withUnsafePointer(to: &addr) { ptr in
-        ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockPtr in
-            connect(probe, sockPtr, socklen_t(MemoryLayout<sockaddr_un>.size))
+func handleSpecialArguments() {
+    if CommandLine.arguments.contains("--cpu-status") {
+        let suspend = readSuspendClusterPowerdown()
+        print("suspend_cluster_powerdown=\(suspend.map(String.init) ?? "unknown") coreParkingDisabled=\(suspend == 1)")
+        let clusters = cpuClusters()
+        for info in cpuDomainInfos() {
+            let current = cpuReadFixedFreq(domain: info.name) ?? 0
+            let states = info.states.map(String.init).joined(separator: ",")
+            let online = cpuDomainOnline(name: info.name, clusters: clusters)
+            let state = online == nil ? "unknown" : (online! ? "online" : "offline")
+            print("\(info.name) current=\(current) state=\(state) states=[\(states)]")
         }
-    }
-    close(probe)
-    if ret == 0 {
-        fputs("[helper] another helper already running at \(sockPath), exiting\n", stderr)
         exit(0)
-    } else {
-        fputs("[helper] stale socket found, removing \(sockPath)\n", stderr)
-        unlink(sockPath)
     }
 }
 
-// Create and bind socket
-let listenFD = socket(AF_UNIX, SOCK_STREAM, 0)
-if listenFD < 0 { perror("socket"); exit(1) }
-var addr = sockaddr_un()
-addr.sun_family = sa_family_t(AF_UNIX)
-strncpy(&addr.sun_path.0, sockPath, MemoryLayout.size(ofValue: addr.sun_path) - 1)
-let bindRet = withUnsafePointer(to: &addr) { ptr in
-    ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockPtr in
-        bind(listenFD, sockPtr, socklen_t(MemoryLayout<sockaddr_un>.size))
+func handlePlatformRequest(fd: Int32, req: ApplyRequest) {
+    if req.op == "setCoreParkingDisabled" {
+        guard let disabled = req.enabled else {
+            sendResponse(fd: fd, success: false, message: "missing enabled")
+            return
+        }
+        let (ok, message) = setCoreParkingDisabled(disabled)
+        if ok, let original = originalSuspendClusterPowerdown {
+            suspendClusterPowerdownChangedByVolter = readSuspendClusterPowerdown() != original
+        }
+        sendResponse(fd: fd, success: ok, message: message)
+        return
     }
-}
-if bindRet != 0 { perror("bind"); close(listenFD); exit(1) }
-if chmod(sockPath, 0o666) != 0 { perror("chmod") } // 0666 so user can connect (token protects)
-if listen(listenFD, 5) != 0 { perror("listen"); close(listenFD); exit(1) }
-
-fputs("[helper] listening on \(sockPath) ppid=\(ppid) token=\(expectedToken.prefix(6))***\n", stderr)
-
-let clamshellResult = clamshellObserver.start()
-powerPolicy.setClamshellObserverAvailable(clamshellResult == KERN_SUCCESS)
-if clamshellResult != KERN_SUCCESS {
-    fputs("[helper] clamshell observer unavailable: 0x\(String(clamshellResult, radix: 16))\n", stderr)
-}
-
-// Parent watchdog - exit when parent dies (cleanupAndExit restores the cap first)
-DispatchQueue.global(qos: .background).async {
-    while true {
-        if kill(ppid, 0) != 0 {
-            fputs("[helper] parent \(ppid) died, cleaning up\n", stderr)
-            cleanupAndExit(0)
+    if req.op == "setCPUFixedFreq" {
+        guard let domain = req.cpuDomain, let mhz = req.cpuMHz else {
+            sendResponse(fd: fd, success: false, message: "missing cpuDomain/cpuMHz")
+            return
         }
-        sleep(1)
+        let (ok, message) = cpuSetFixedFreq(domain: domain, mhz: mhz)
+        sendResponse(fd: fd, success: ok, message: message)
+        return
     }
-}
-
-// Accept loop
-while true {
-    let clientFD = accept(listenFD, nil, nil)
-    if clientFD < 0 {
-        if errno == EINTR { continue }
-        perror("accept")
-        continue
+    if req.op == "restoreAllCPUFixedFreq" {
+        let ok = restoreAllCPUFixedFreq()
+        sendResponse(fd: fd, success: ok, message: ok ? "cpu restored" : "cpu restore failed")
+        return
     }
-    // Peer credential check
-    var uid: uid_t = 0
-    var gid: gid_t = 0
-    if getpeereid(clientFD, &uid, &gid) == 0 {
-        if uid != getuid() && uid != 0 {
-            fputs("[helper] peer uid=\(uid) gid=\(gid) (expected Volter user)\n", stderr)
-        }
+    if req.op != nil {
+        sendResponse(fd: fd, success: false, message: "unknown operation")
+        return
     }
-    // Use timeout for read - set SO_RCVTIMEO
-    var tv = timeval(tv_sec: 10, tv_usec: 0)
-    setsockopt(clientFD, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
-
-    DispatchQueue.global().async {
-        defer { close(clientFD) }
-        guard let data = readFrame(fd: clientFD) else {
-            fputs("[helper] readFrame failed\n", stderr)
-            return
-        }
-        let decoder = JSONDecoder()
-        guard let req = try? decoder.decode(ApplyRequest.self, from: data) else {
-            fputs("[helper] decode failed \(String(data: data, encoding: .utf8) ?? "")\n", stderr)
-            sendResponse(fd: clientFD, success: false, message: "invalid json")
-            return
-        }
-        // Token check
-        if req.token != expectedToken {
-            fputs("[helper] token mismatch\n", stderr)
-            sendResponse(fd: clientFD, success: false, message: "token mismatch")
-            return
-        }
-        // Exit command (restores CPU policy and core parking via cleanupAndExit)
-        if req.op == "exit" {
-            sendResponse(fd: clientFD, success: true, message: "bye")
-            fputs("[helper] exit requested\n", stderr)
-            cleanupAndExit(0)
-        }
-        // Core parking gate (kern.suspend_cluster_powerdown)
-        if req.op == "setCoreParkingDisabled" {
-            guard let disabled = req.enabled else {
-                sendResponse(fd: clientFD, success: false, message: "missing enabled")
-                return
-            }
-            let (ok, message) = setCoreParkingDisabled(disabled)
-            if ok, let original = originalSuspendClusterPowerdown {
-                suspendClusterPowerdownChangedByVolter = readSuspendClusterPowerdown() != original
-            }
-            sendResponse(fd: clientFD, success: ok, message: message)
-            return
-        }
-        // CPU fixed-frequency lock (ApplePMGR%sFixedFreq)
-        if req.op == "setCPUFixedFreq" {
-            guard let domain = req.cpuDomain, let mhz = req.cpuMHz else {
-                sendResponse(fd: clientFD, success: false, message: "missing cpuDomain/cpuMHz")
-                return
-            }
-            let (ok, message) = cpuSetFixedFreq(domain: domain, mhz: mhz)
-            sendResponse(fd: clientFD, success: ok, message: message)
-            return
-        }
-        if req.op == "restoreAllCPUFixedFreq" {
-            let ok = restoreAllCPUFixedFreq()
-            sendResponse(fd: clientFD, success: ok, message: ok ? "cpu restored" : "cpu restore failed")
-            return
-        }
-        // Disable Sleep policy
-        if req.op == "setDisableSleep" {
-            guard let enabled = req.enabled else {
-                sendResponse(fd: clientFD, success: false, message: "missing enabled")
-                return
-            }
-            let (status, error) = powerPolicy.setDisableSleep(enabled)
-            if let error {
-                sendResponse(fd: clientFD, success: false, message: error)
-            } else {
-                sendResponse(
-                    fd: clientFD,
-                    success: true,
-                    message: status.disableSleep ? "sleep disabled" : "sleep enabled"
-                )
-            }
-            return
-        }
-        // Stealth auto-sleep on lid reopen
-        if req.op == "setStealth" {
-            guard let enabled = req.enabled else {
-                sendResponse(fd: clientFD, success: false, message: "missing enabled")
-                return
-            }
-            let (_, error) = powerPolicy.setStealth(enabled)
-            if let error {
-                sendResponse(fd: clientFD, success: false, message: error)
-            } else {
-                sendResponse(
-                    fd: clientFD,
-                    success: true,
-                    message: enabled ? "stealth enabled" : "stealth disabled"
-                )
-            }
-            return
-        }
-        if req.op != nil {
-            sendResponse(fd: clientFD, success: false, message: "unknown operation")
-            return
-        }
-        sendResponse(fd: clientFD, success: false, message: "missing operation")
-    }
+    sendResponse(fd: fd, success: false, message: "missing operation")
 }
 
 #elseif arch(x86_64)
@@ -692,24 +455,6 @@ struct MSRInOut {
 
 let kActionRDMSR: UInt32 = 0
 let kActionWRMSR: UInt32 = 1
-
-// MARK: - JSON Protocol
-
-struct ApplyRequest: Codable {
-    let token: String
-    let turbo: Bool?
-    let powerLimit: Double?
-    let fanSpeed: Double?
-    let enabled: Bool?
-    let op: String? // "exit" | "setDisableSleep" | "setStealth" | nil = apply
-}
-
-struct ApplyResponse: Codable {
-    let success: Bool
-    let message: String
-    let sleepDisabled: Bool?
-    let stealthEnabled: Bool?
-}
 
 // MARK: - IOKit Helpers
 
@@ -1053,6 +798,50 @@ func setFan(rpm: Int) -> Bool {
     }
 }
 
+func currentClusterPowerdownSuspended() -> Bool? { nil }
+
+func platformStartup() {
+    if !ensureSecureDir() {
+        fputs("[helper] ensureSecureDir failed at startup (will retry per request)\n", stderr)
+    }
+}
+
+func platformCleanup() {}
+
+func handleSpecialArguments() {}
+
+func handlePlatformRequest(fd: Int32, req: ApplyRequest) {
+    if req.op != nil {
+        sendResponse(fd: fd, success: false, message: "unknown operation")
+        return
+    }
+    fputs("[helper] apply turbo=\(String(describing:req.turbo)) power=\(String(describing:req.powerLimit)) fan=\(String(describing:req.fanSpeed))\n", stderr)
+    if !ensureSecureDir() {
+        sendResponse(fd: fd, success: false, message: "secure dir setup failed")
+        return
+    }
+    var success = true
+    var messages: [String] = []
+    if let turbo = req.turbo {
+        let ok = setTurbo(enable: turbo)
+        success = success && ok
+        messages.append("turbo=\(ok)")
+    }
+    if let pl = req.powerLimit, pl > 0 {
+        let ok = setPowerLimit(plWatts: Int(pl))
+        success = success && ok
+        messages.append("power=\(ok)")
+    }
+    if let fan = req.fanSpeed {
+        let ok = setFan(rpm: Int(fan))
+        success = success && ok
+        messages.append("fan=\(ok)")
+    }
+    sendResponse(fd: fd, success: success, message: messages.joined(separator: ", "))
+}
+
+#endif
+
 // MARK: - Socket helpers
 
 func writeAll(fd: Int32, data: Data) -> Bool {
@@ -1073,7 +862,6 @@ func writeAll(fd: Int32, data: Data) -> Bool {
 func readAll(fd: Int32, count: Int) -> Data? {
     var buf = Data(count: count)
     var readSoFar = 0
-    var success = false
     let ok = buf.withUnsafeMutableBytes { (raw: UnsafeMutableRawBufferPointer) -> Bool in
         guard let base = raw.baseAddress else { return false }
         while readSoFar < count {
@@ -1083,8 +871,7 @@ func readAll(fd: Int32, count: Int) -> Data? {
         }
         return true
     }
-    success = ok
-    return success ? buf : nil
+    return ok ? buf : nil
 }
 
 func writeFrame(fd: Int32, data: Data) -> Bool {
@@ -1098,7 +885,7 @@ func writeFrame(fd: Int32, data: Data) -> Bool {
 func readFrame(fd: Int32) -> Data? {
     guard let lenData = readAll(fd: fd, count: 4) else { return nil }
     let len = lenData.withUnsafeBytes { $0.load(as: UInt32.self).bigEndian }
-    if len > 1024*1024 { return nil }
+    if len > 1024 * 1024 { return nil }
     if len == 0 { return Data() }
     return readAll(fd: fd, count: Int(len))
 }
@@ -1109,12 +896,51 @@ func sendResponse(fd: Int32, success: Bool, message: String) {
         success: success,
         message: message,
         sleepDisabled: power.disableSleep,
-        stealthEnabled: power.stealth
+        stealthEnabled: power.stealth,
+        clusterPowerdownSuspended: currentClusterPowerdownSuspended()
     )
     if let data = try? JSONEncoder().encode(resp) {
         _ = writeFrame(fd: fd, data: data)
     }
     fputs("[helper] done success=\(success) \(message)\n", stderr)
+}
+
+func handleClient(fd: Int32, req: ApplyRequest) {
+    if req.op == "setDisableSleep" {
+        guard let enabled = req.enabled else {
+            sendResponse(fd: fd, success: false, message: "missing enabled")
+            return
+        }
+        let (status, error) = powerPolicy.setDisableSleep(enabled)
+        if let error {
+            sendResponse(fd: fd, success: false, message: error)
+        } else {
+            sendResponse(
+                fd: fd,
+                success: true,
+                message: status.disableSleep ? "sleep disabled" : "sleep enabled"
+            )
+        }
+        return
+    }
+    if req.op == "setStealth" {
+        guard let enabled = req.enabled else {
+            sendResponse(fd: fd, success: false, message: "missing enabled")
+            return
+        }
+        let (_, error) = powerPolicy.setStealth(enabled)
+        if let error {
+            sendResponse(fd: fd, success: false, message: error)
+        } else {
+            sendResponse(
+                fd: fd,
+                success: true,
+                message: enabled ? "stealth enabled" : "stealth disabled"
+            )
+        }
+        return
+    }
+    handlePlatformRequest(fd: fd, req: req)
 }
 
 // MARK: - Main
@@ -1143,41 +969,41 @@ while idx < CommandLine.arguments.count {
     idx += 1
 }
 
+handleSpecialArguments()
+
 guard let sockPath = socketPath, !sockPath.isEmpty, let expectedToken = token, !expectedToken.isEmpty else {
     printUsage()
     exit(1)
 }
 if ppid == 0 { ppid = getppid() }
 
-// Setup signal handler to clean up socket
 var globalSocketPathForCleanup = sockPath
 func cleanupAndExit(_ code: Int32) -> Never {
+    platformCleanup()
     powerPolicy.cleanup()
     unlink(globalSocketPathForCleanup)
-    // Try to remove parent dir if empty and is our volter-xxx dir
     let dir = (globalSocketPathForCleanup as NSString).deletingLastPathComponent
     if dir.contains("volter-") {
         rmdir(dir)
     }
     exit(code)
 }
-// Signal handling via parent watchdog; socket removed in cleanupAndExit
-// Keep SIGTERM handler simple using Swift's signal with global var
+
 signal(SIGTERM, SIG_IGN)
 signal(SIGINT, SIG_IGN)
 
-// Ensure parent dir exists - 0755 when created as root so user can traverse (token protects)
 let sockDir = (sockPath as NSString).deletingLastPathComponent
-do {
-    try FileManager.default.createDirectory(atPath: sockDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
-    chmod(sockDir, 0o755)
-} catch {
-    fputs("[helper] mkdir sockDir failed \(error)\n", stderr)
-    exit(1)
+if sockDir != "/tmp" {
+    do {
+        try FileManager.default.createDirectory(atPath: sockDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
+        chmod(sockDir, 0o755)
+    } catch {
+        fputs("[helper] mkdir sockDir failed \(error)\n", stderr)
+        exit(1)
+    }
 }
-// Remove stale socket if present and not in use
+
 if FileManager.default.fileExists(atPath: sockPath) {
-    // Try to connect - if success, another helper is alive
     let probe = socket(AF_UNIX, SOCK_STREAM, 0)
     var addr = sockaddr_un()
     addr.sun_family = sa_family_t(AF_UNIX)
@@ -1197,7 +1023,6 @@ if FileManager.default.fileExists(atPath: sockPath) {
     }
 }
 
-// Create and bind socket
 let listenFD = socket(AF_UNIX, SOCK_STREAM, 0)
 if listenFD < 0 { perror("socket"); exit(1) }
 var addr = sockaddr_un()
@@ -1209,7 +1034,7 @@ let bindRet = withUnsafePointer(to: &addr) { ptr in
     }
 }
 if bindRet != 0 { perror("bind"); close(listenFD); exit(1) }
-if chmod(sockPath, 0o666) != 0 { perror("chmod") } // 0666 so user can connect (token protects)
+if chmod(sockPath, 0o666) != 0 { perror("chmod") }
 if listen(listenFD, 5) != 0 { perror("listen"); close(listenFD); exit(1) }
 
 fputs("[helper] listening on \(sockPath) ppid=\(ppid) token=\(expectedToken.prefix(6))***\n", stderr)
@@ -1220,27 +1045,18 @@ if clamshellResult != KERN_SUCCESS {
     fputs("[helper] clamshell observer unavailable: 0x\(String(clamshellResult, radix: 16))\n", stderr)
 }
 
-// Ensure secure dir and kext loaded upfront (so first request is fast)
-if !ensureSecureDir() {
-    fputs("[helper] ensureSecureDir failed at startup (will retry per request)\n", stderr)
-}
+platformStartup()
 
-// Parent watchdog - exit when parent dies
 DispatchQueue.global(qos: .background).async {
     while true {
         if kill(ppid, 0) != 0 {
             fputs("[helper] parent \(ppid) died, cleaning up\n", stderr)
             cleanupAndExit(0)
         }
-        // Also check if parent pid was reused? Check parent is still same? Not critical for session daemon
         sleep(1)
     }
 }
 
-// Make listen socket non-blocking? Keep blocking but accept loop handles
-// Set timeout via dispatch?
-
-// Accept loop
 while true {
     let clientFD = accept(listenFD, nil, nil)
     if clientFD < 0 {
@@ -1248,25 +1064,16 @@ while true {
         perror("accept")
         continue
     }
-    // Peer credential check
     var uid: uid_t = 0
     var gid: gid_t = 0
     if getpeereid(clientFD, &uid, &gid) == 0 {
         if uid != getuid() && uid != 0 {
-            // Allow root and the user who launched Volter
-            // getuid() here is 0 (root), so we need to compare to expected user's uid?
-            // Helper is root, getuid()==0, so check client uid matches parent's uid
-            // parent's uid = uid of ppid's user - easiest: allow any uid that is not 0 but we log
-            // Actually helper is root, getuid()==0, so the check uid != 0 will pass for normal user
-            // We want to allow the Volter user's uid only - get parent's uid via stat on /proc? Simpler: allow uid == 501 etc
-            // We'll just log and continue, but require token anyway
             fputs("[helper] peer uid=\(uid) gid=\(gid) (expected Volter user)\n", stderr)
         }
     }
-    // Use timeout for read - set SO_RCVTIMEO
     var tv = timeval(tv_sec: 10, tv_usec: 0)
     setsockopt(clientFD, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
-    
+
     DispatchQueue.global().async {
         defer { close(clientFD) }
         guard let data = readFrame(fd: clientFD) else {
@@ -1279,83 +1086,16 @@ while true {
             sendResponse(fd: clientFD, success: false, message: "invalid json")
             return
         }
-        // Token check
         if req.token != expectedToken {
             fputs("[helper] token mismatch\n", stderr)
             sendResponse(fd: clientFD, success: false, message: "token mismatch")
             return
         }
-        // Exit command
         if req.op == "exit" {
             sendResponse(fd: clientFD, success: true, message: "bye")
             fputs("[helper] exit requested\n", stderr)
             cleanupAndExit(0)
         }
-        // Disable Sleep policy
-        if req.op == "setDisableSleep" {
-            guard let enabled = req.enabled else {
-                sendResponse(fd: clientFD, success: false, message: "missing enabled")
-                return
-            }
-            let (status, error) = powerPolicy.setDisableSleep(enabled)
-            if let error {
-                sendResponse(fd: clientFD, success: false, message: error)
-            } else {
-                sendResponse(
-                    fd: clientFD,
-                    success: true,
-                    message: status.disableSleep ? "sleep disabled" : "sleep enabled"
-                )
-            }
-            return
-        }
-        // Stealth auto-sleep on lid reopen
-        if req.op == "setStealth" {
-            guard let enabled = req.enabled else {
-                sendResponse(fd: clientFD, success: false, message: "missing enabled")
-                return
-            }
-            let (_, error) = powerPolicy.setStealth(enabled)
-            if let error {
-                sendResponse(fd: clientFD, success: false, message: error)
-            } else {
-                sendResponse(
-                    fd: clientFD,
-                    success: true,
-                    message: enabled ? "stealth enabled" : "stealth disabled"
-                )
-            }
-            return
-        }
-        if req.op != nil {
-            sendResponse(fd: clientFD, success: false, message: "unknown operation")
-            return
-        }
-        // Apply flow
-        fputs("[helper] apply turbo=\(String(describing:req.turbo)) power=\(String(describing:req.powerLimit)) fan=\(String(describing:req.fanSpeed))\n", stderr)
-        if !ensureSecureDir() {
-            sendResponse(fd: clientFD, success: false, message: "secure dir setup failed")
-            return
-        }
-        var success = true
-        var messages: [String] = []
-        if let turbo = req.turbo {
-            let ok = setTurbo(enable: turbo)
-            success = success && ok
-            messages.append("turbo=\(ok)")
-        }
-        if let pl = req.powerLimit, pl > 0 {
-            let ok = setPowerLimit(plWatts: Int(pl))
-            success = success && ok
-            messages.append("power=\(ok)")
-        }
-        if let fan = req.fanSpeed {
-            let ok = setFan(rpm: Int(fan))
-            success = success && ok
-            messages.append("fan=\(ok)")
-        }
-        sendResponse(fd: clientFD, success: success, message: messages.joined(separator: ", "))
+        handleClient(fd: clientFD, req: req)
     }
 }
-
-#endif

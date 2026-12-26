@@ -49,16 +49,6 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		9AD6284A4D6FE20BD6B1C620 /* SharedHelper */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = SharedHelper;
-			sourceTree = "<group>";
-		};
-		BC7C6B9998C265A1796B46EB /* SharedApp */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = SharedApp;
-			sourceTree = "<group>";
-		};
 		BEA0E87D2FF9419800C5C4A7 /* Volter */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Volter;
@@ -94,8 +84,6 @@
 			children = (
 				BEA0E87D2FF9419800C5C4A7 /* Volter */,
 				BEA915CA303729DF00AFCA7C /* VolterHelper */,
-				BC7C6B9998C265A1796B46EB /* SharedApp */,
-				9AD6284A4D6FE20BD6B1C620 /* SharedHelper */,
 				7BB6F46CCEDFDE5BF56F2FCE /* IntelResources */,
 				BEA0E87C2FF9419800C5C4A7 /* Products */,
 			);
@@ -129,7 +117,6 @@
 				BEA915D530372D3D00AFCA7C /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
-				BC7C6B9998C265A1796B46EB /* SharedApp */,
 				BEA0E87D2FF9419800C5C4A7 /* Volter */,
 			);
 			name = Volter;
@@ -152,7 +139,6 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				9AD6284A4D6FE20BD6B1C620 /* SharedHelper */,
 				BEA915CA303729DF00AFCA7C /* VolterHelper */,
 			);
 			name = VolterHelper;
