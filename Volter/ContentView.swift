@@ -70,7 +70,7 @@ struct ContentView: View {
 
     private var cpuGroups: [CPUGroup] {
         let grouped = Dictionary(grouping: cpuDomains, by: { $0.label })
-        let order = ["S-core": 0, "P-core": 1, "E-core": 2]
+        let order = ["S-cores": 0, "P-cores": 1, "E-cores": 2]
         return grouped.map { CPUGroup(label: $0.key, domains: $0.value) }
             .sorted { lhs, rhs in
                 let l = order[lhs.label] ?? 99
@@ -132,8 +132,16 @@ struct ContentView: View {
         #endif
     }
 
+    private var bodyTop: CGFloat {
+        #if arch(arm64)
+        return 36
+        #elseif arch(x86_64)
+        return 38
+        #endif
+    }
+
     private var contentHeight: CGFloat {
-        showingSettings ? 48 : 38 + mainBodyHeight
+        showingSettings ? 48 : bodyTop + mainBodyHeight
     }
 
     private var headerSpacing: CGFloat {
@@ -142,7 +150,7 @@ struct ContentView: View {
 
     static var defaultContentHeight: CGFloat {
         #if arch(arm64)
-        return 50
+        return 48
         #elseif arch(x86_64)
         return 102
         #endif
@@ -196,7 +204,7 @@ struct ContentView: View {
                     mainBody
                         .frame(width: 290, height: mainBodyHeight)
                         .disabled(isApplying)
-                        .offset(y: 38)
+                        .offset(y: bodyTop)
                 }
             }
             .frame(width: 290, height: proxy.size.height, alignment: .topLeading)
@@ -356,7 +364,7 @@ struct ContentView: View {
                             .rotationEffect(.degrees(isExpanded ? 90 : 0))
                             .frame(width: cpuChevronWidth, height: cpuRowHeight, alignment: .leading)
                         Text(group.label)
-                            .font(.system(size: 12))
+                            .font(.body)
                             .foregroundColor(.primary)
                             .lineLimit(1)
                             .frame(width: cpuLabelWidth, height: cpuRowHeight, alignment: .leading)
@@ -368,7 +376,7 @@ struct ContentView: View {
             } else {
                 Color.clear.frame(width: cpuChevronWidth, height: cpuRowHeight)
                 Text(group.label)
-                    .font(.system(size: 12))
+                    .font(.body)
                     .foregroundColor(.primary)
                     .lineLimit(1)
                     .frame(width: cpuLabelWidth, height: cpuRowHeight, alignment: .leading)
@@ -619,7 +627,7 @@ struct ContentView: View {
     private var mainBody: some View {
         VStack(spacing: 8) {
             HStack(alignment: .center) {
-                Text("Power Limit:")
+                Text("Power limit:")
                     .font(.body)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
@@ -645,7 +653,7 @@ struct ContentView: View {
             .frame(height: 24)
 
             HStack(alignment: .center) {
-                Text("Fan Speed:")
+                Text("Fan speed:")
                     .font(.body)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)

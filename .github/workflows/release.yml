@@ -31,12 +31,12 @@ jobs:
             arch: arm64
             dmg: Volter
             resources: ""
-            background: dmg-background2.tiff
+            background: dmg-background.tiff
           - name: Intel
             arch: x86_64
             dmg: Volter-Intel
             resources: "smc VoltageShift.kext"
-            background: dmg-background.tiff
+            background: dmg-background-intel.tiff
     steps:
       - name: Check out repository
         uses: actions/checkout@v7

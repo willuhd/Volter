@@ -170,11 +170,11 @@ class PowerManager {
     }
 
     private func cpuLabel(name: String, hasMCPU: Bool, perflevel0: String) -> String {
-        if name == "ECPU" { return "E-core" }
-        if name.hasPrefix("MCPU") { return "P-core" }
+        if name == "ECPU" { return "E-cores" }
+        if name.hasPrefix("MCPU") { return "P-cores" }
         if name == "PCPU" {
-            if hasMCPU || perflevel0 == "Super" { return "S-core" }
-            return "P-core"
+            if hasMCPU || perflevel0 == "Super" { return "S-cores" }
+            return "P-cores"
         }
         return name
     }
