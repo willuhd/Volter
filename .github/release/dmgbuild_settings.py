@@ -77,4 +77,8 @@ icon_locations = {
 # Both represent 664x424pt. This MUST stay a multi-representation/DPI-tagged
 # image: Finder draws folder background pictures at their natural *point* size,
 # so a plain 1328x848 PNG would render as a zoomed crop of the top-left corner.
-background = os.path.join(_here, "dmg-background.tiff")
+background = defines.get("background_path")  # noqa: F821  (defined by make-dmg.sh)
+if not background:
+    background = os.path.join(_here, "dmg-background.tiff")
+if not os.path.isfile(background):
+    raise SystemExit(f"error: missing background image: {background}")

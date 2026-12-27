@@ -31,10 +31,12 @@ jobs:
             arch: arm64
             dmg: Volter
             resources: ""
+            background: dmg-background2.tiff
           - name: Intel
             arch: x86_64
             dmg: Volter-Intel
             resources: "smc VoltageShift.kext"
+            background: dmg-background.tiff
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -135,7 +137,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="0.${{ inputs.minor }}"
-          .github/release/make-dmg.sh "$APP" "${{ matrix.dmg }}-$VERSION.dmg"
+          .github/release/make-dmg.sh "$APP" "${{ matrix.dmg }}-$VERSION.dmg" "${{ matrix.background }}"
 
           echo "--- image ---"
           hdiutil imageinfo "${{ matrix.dmg }}-$VERSION.dmg" \

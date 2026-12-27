@@ -6,22 +6,22 @@ struct AboutPanel: View {
     @State private var githubHovered = false
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(alignment: .lastTextBaseline, spacing: 4) {
             Text("Volter")
                 .font(.system(size: 16, weight: .bold))
             if let variant {
                 Text(variant)
-                    .font(.system(size: 11, weight: .light))
+                    .font(.system(size: 12, weight: .regular))
                     .foregroundColor(.secondary)
             }
             Text("·")
-                .font(.system(size: 12))
+                .font(.system(size: 12, weight: .regular))
                 .foregroundColor(.secondary)
             Button(action: {
                 NSWorkspace.shared.open(URL(string: "https://github.com/willuhd/Volter")!)
             }) {
                 Text("GitHub")
-                    .font(.system(size: 12))
+                    .font(.system(size: 12, weight: .regular))
                     .foregroundColor(githubHovered ? .primary : .secondary)
             }
             .buttonStyle(.plain)
@@ -35,12 +35,13 @@ struct SettingsQuitButton: View {
         Button(action: {
             NSApp.terminate(nil)
         }) {
-            Text("Quit Volter")
-                .font(.system(size: 13, weight: .medium))
+            Text("Quit")
+                .font(.system(size: 12, weight: .regular))
                 .foregroundColor(.red)
-                .frame(maxWidth: .infinity, minHeight: 28)
+                .padding(.horizontal, 8)
+                .frame(height: 20)
                 .background(Color(NSColor.controlColor))
-                .cornerRadius(6)
+                .clipShape(Capsule())
         }
         .buttonStyle(.plain)
     }

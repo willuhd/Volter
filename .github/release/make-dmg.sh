@@ -5,21 +5,23 @@
 # Called by .github/workflows/release.yml, and runnable locally so the exact
 # same image can be produced off-CI:
 #
-#   .github/release/make-dmg.sh <Volter.app> <output.dmg>
+#   .github/release/make-dmg.sh <Volter.app> <output.dmg> [background.tiff]
 #
 # Requirements: macOS, and dmgbuild (pipx install dmgbuild).
 #
-# The Finder layout and background live in dmgbuild_settings.py and
-# dmg-background.tiff, both next to this script.
+# The Finder layout lives in dmgbuild_settings.py next to this script. The
+# background defaults to dmg-background.tiff; pass a different filename in
+# this directory for architecture-specific images.
 
 set -euo pipefail
 
-if [ "$#" -ne 2 ]; then
-    echo "usage: $(basename "$0") <Volter.app> <output.dmg>" >&2
+if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
+    echo "usage: $(basename "$0") <Volter.app> <output.dmg> [background.tiff]" >&2
     exit 2
 fi
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BACKGROUND="${3:-dmg-background.tiff}"
 
 # Canonicalise both paths: dmgbuild resolves relative paths against the current
 # working directory, which differs between a local shell and CI.
@@ -28,8 +30,8 @@ OUT_DIR="$(cd "$(dirname "$2")" && pwd)"
 OUT="$OUT_DIR/$(basename "$2")"
 
 [ -d "$APP" ] || { echo "error: app bundle not found: $APP" >&2; exit 1; }
-[ -f "$HERE/dmg-background.tiff" ] || {
-    echo "error: missing background: $HERE/dmg-background.tiff" >&2
+[ -f "$HERE/$BACKGROUND" ] || {
+    echo "error: missing background: $HERE/$BACKGROUND" >&2
     exit 1
 }
 
@@ -67,6 +69,7 @@ rm -f "$OUT"
     -s "$HERE/dmgbuild_settings.py" \
     -D "app_path=$APP" \
     -D "assets_dir=$HERE" \
+    -D "background_path=$HERE/$BACKGROUND" \
     "Volter" \
     "$OUT"
 

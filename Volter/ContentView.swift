@@ -37,11 +37,7 @@ struct ContentView: View {
     private let cpuRefreshTimer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
     private let horizontalPadding: CGFloat = 16
-    private let powerLabelWidth: CGFloat = 44
-    private let switchColumnWidth: CGFloat = 32
     private let rowHeight: CGFloat = 22
-    private let controlHeight: CGFloat = 18
-    private let settingsBodyHeight: CGFloat = 44
 
     #if arch(arm64)
     private let cpuChevronWidth: CGFloat = 12
@@ -52,7 +48,6 @@ struct ContentView: View {
     private let cpuRowSpacing: CGFloat = 3
     private let cpuClusterRowHeight: CGFloat = 20
     private let cpuClusterRowSpacing: CGFloat = 1
-    private let cpuClusterSliderInset: CGFloat = 8
     #endif
 
     private var contentWidth: CGFloat { 290 - horizontalPadding * 2 }
@@ -67,7 +62,6 @@ struct ContentView: View {
     private var hasCPUChanges: Bool {
         guard coreParkingDisabled else { return false }
         return cpuDomains.contains { domain in
-            guard domain.isOnline else { return false }
             let target = cpuTargets[domain.name] ?? domain.currentMHz
             let base = baseCPUTargets[domain.name] ?? domain.currentMHz
             return target != base
@@ -104,9 +98,9 @@ struct ContentView: View {
 
     private var bodyHeight: CGFloat {
         if coreParkingDisabled {
-            return 24 + 8 + cpuRowsHeight + 12
+            return cpuRowsHeight + 12
         }
-        return 24 + 8 + 12
+        return 12
     }
     #elseif arch(x86_64)
     private var hasChanges: Bool {
@@ -139,20 +133,16 @@ struct ContentView: View {
     }
 
     private var contentHeight: CGFloat {
-        showingSettings ? 38 + settingsBodyHeight : 38 + mainBodyHeight
+        showingSettings ? 48 : 38 + mainBodyHeight
     }
 
     private var headerSpacing: CGFloat {
-        #if arch(arm64)
         return 8
-        #elseif arch(x86_64)
-        return 0
-        #endif
     }
 
     static var defaultContentHeight: CGFloat {
         #if arch(arm64)
-        return 82
+        return 50
         #elseif arch(x86_64)
         return 102
         #endif
@@ -166,6 +156,8 @@ struct ContentView: View {
                         aboutPanel
                             .transition(.opacity)
                         Spacer()
+                        SettingsQuitButton()
+                            .transition(.opacity)
                     } else {
                         #if arch(arm64)
                         powerHeaderControls
@@ -173,8 +165,8 @@ struct ContentView: View {
                             .transition(.opacity)
                         #elseif arch(x86_64)
                         intelHeaderControls
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .transition(.opacity)
-                        Spacer(minLength: 0)
                         #endif
                     }
 
@@ -200,17 +192,12 @@ struct ContentView: View {
                 .frame(width: 290, height: 24)
                 .padding(.top, 12)
 
-                HStack(alignment: .top, spacing: 0) {
+                if !showingSettings {
                     mainBody
                         .frame(width: 290, height: mainBodyHeight)
                         .disabled(isApplying)
-
-                    settingsBody
-                        .frame(width: 290, height: settingsBodyHeight)
+                        .offset(y: 38)
                 }
-                .frame(width: 580, height: max(mainBodyHeight, settingsBodyHeight), alignment: .topLeading)
-                .offset(x: showingSettings ? -290 : 0)
-                .offset(y: 38)
             }
             .frame(width: 290, height: proxy.size.height, alignment: .topLeading)
             .clipped()
@@ -261,30 +248,50 @@ struct ContentView: View {
 
 #if arch(arm64)
     private var powerHeaderControls: some View {
-        SleepStealthControls(
-            disableSleep: disableSleep,
-            stealth: stealth,
-            isApplying: isApplying,
-            labelFont: .body,
-            labelGap: powerLabelWidth - switchColumnWidth,
-            stealthWidth: 64,
-            stealthLeading: 8,
-            pushStealthRight: true,
-            onDisableSleepChange: { setPendingDisableSleep($0) },
-            onStealthToggle: { setPendingStealth(!stealth) }
-        )
+        HStack(spacing: 6) {
+            PillToggle(
+                title: "Wake cores",
+                isOn: coreParkingDisabled,
+                isEnabled: !isApplying,
+                horizontalPadding: 6
+            ) {
+                setPendingCoreParkingDisabled(!coreParkingDisabled)
+            }
+            .help("Keeps CPU clusters out of the DOWN state so FixedFreq pinning is safe")
+
+            PillToggle(
+                title: "Disable sleep",
+                isOn: disableSleep,
+                isEnabled: !isApplying,
+                horizontalPadding: 6
+            ) {
+                setPendingDisableSleep(!disableSleep)
+            }
+            .help("Prevents system sleep, including when the lid is closed")
+
+            if disableSleep {
+                PillToggle(
+                    title: "Stealth",
+                    isOn: stealth,
+                    isEnabled: !isApplying,
+                    horizontalPadding: 6
+                ) {
+                    setPendingStealth(!stealth)
+                }
+                .help("When enabled, lock the screen as soon as the lid opens")
+                .transition(.opacity.combined(with: .scale))
+            }
+        }
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: rowHeight, alignment: .leading)
-        .help(powerError ?? "Disable sleep, then optionally enable Stealth")
+        .animation(.easeInOut(duration: 0.2), value: disableSleep)
+        .help(powerError ?? "Wake cores, disable sleep, then optionally enable Stealth")
     }
 
     // MARK: - Main Panel View
 
     private var mainBody: some View {
         VStack(spacing: 0) {
-            coreParkingRow
-                .frame(height: 24)
-            Color.clear.frame(height: 8)
             if coreParkingDisabled {
                 cpuSection
             }
@@ -293,38 +300,6 @@ struct ContentView: View {
         .padding(.horizontal, horizontalPadding)
         .padding(.bottom, 12)
         .frame(width: 290, height: bodyHeight, alignment: .top)
-    }
-
-    @ViewBuilder
-    private var coreParkingRow: some View {
-        HStack(spacing: 0) {
-            Toggle(
-                "",
-                isOn: Binding(
-                    get: { coreParkingDisabled },
-                    set: { setPendingCoreParkingDisabled($0) }
-                )
-            )
-            .labelsHidden()
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-            .frame(width: switchColumnWidth, height: controlHeight, alignment: .leading)
-            .accessibilityLabel("Disable core parking")
-            .disabled(isApplying)
-            .help("Keeps CPU clusters out of the DOWN state so FixedFreq pinning is safe")
-
-            Color.clear
-                .frame(width: powerLabelWidth - switchColumnWidth, height: controlHeight)
-
-            Text("Disable core parking")
-                .font(.body)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .frame(height: controlHeight, alignment: .leading)
-
-            Spacer(minLength: 0)
-        }
-        .frame(height: 24)
     }
     
     // MARK: - CPU Frequency Section
@@ -356,7 +331,7 @@ struct ContentView: View {
     }
 
     private func referenceStates(for group: CPUGroup) -> [Int64] {
-        ((onlineDomains(group).first ?? group.domains.first)?.states ?? []).sorted()
+        (group.domains.first?.states ?? []).sorted()
     }
 
     private func sliderTicks(for states: [Int64]) -> [Double] {
@@ -366,7 +341,6 @@ struct ContentView: View {
     private func cpuTypeRow(_ group: CPUGroup) -> some View {
         let hasMultiple = group.domains.count > 1
         let isExpanded = expandedCPUType == group.label
-        let isOffline = groupIsOffline(group)
         let isCustom = groupIsCustom(group)
         let readout = groupReadout(group)
         let states = referenceStates(for: group)
@@ -383,7 +357,7 @@ struct ContentView: View {
                             .frame(width: cpuChevronWidth, height: cpuRowHeight, alignment: .leading)
                         Text(group.label)
                             .font(.system(size: 12))
-                            .foregroundColor(isOffline ? .secondary : .primary)
+                            .foregroundColor(.primary)
                             .lineLimit(1)
                             .frame(width: cpuLabelWidth, height: cpuRowHeight, alignment: .leading)
                     }
@@ -395,7 +369,7 @@ struct ContentView: View {
                 Color.clear.frame(width: cpuChevronWidth, height: cpuRowHeight)
                 Text(group.label)
                     .font(.system(size: 12))
-                    .foregroundColor(isOffline ? .secondary : .primary)
+                    .foregroundColor(.primary)
                     .lineLimit(1)
                     .frame(width: cpuLabelWidth, height: cpuRowHeight, alignment: .leading)
             }
@@ -407,10 +381,9 @@ struct ContentView: View {
                 snapValues: ticks
             )
             .frame(width: cpuSliderWidth, height: cpuRowHeight)
-            .disabled(isOffline)
             Text(readout)
                 .font(.system(size: 12))
-                .foregroundColor((isOffline || isCustom) ? .secondary : .primary)
+                .foregroundColor(isCustom ? .secondary : .primary)
                 .lineLimit(1)
                 .multilineTextAlignment(.trailing)
                 .frame(width: cpuReadoutWidth, height: cpuRowHeight, alignment: .trailing)
@@ -431,12 +404,11 @@ struct ContentView: View {
         let states = domain.states.sorted()
         let maxMHz = max(Double(states.last ?? 1), 1)
         let ticks = sliderTicks(for: states)
-        let isOffline = !domain.isOnline
         return HStack(spacing: 0) {
             Color.clear.frame(width: cpuChevronWidth + cpuClusterIndent, height: cpuClusterRowHeight)
             Text(domain.name)
                 .font(.system(size: 11))
-                .foregroundColor(isOffline ? .secondary : .primary)
+                .foregroundColor(.primary)
                 .lineLimit(1)
                 .frame(width: cpuLabelWidth - cpuClusterIndent, height: cpuClusterRowHeight, alignment: .leading)
             CustomTickSlider(
@@ -447,12 +419,10 @@ struct ContentView: View {
                 snapValues: ticks,
                 compact: true
             )
-            .frame(width: cpuSliderWidth - cpuClusterSliderInset, height: cpuClusterRowHeight)
-            .disabled(isOffline)
-            Color.clear.frame(width: cpuClusterSliderInset, height: cpuClusterRowHeight)
+            .frame(width: cpuSliderWidth, height: cpuClusterRowHeight)
             Text(domainReadout(domain))
                 .font(.system(size: 11))
-                .foregroundColor(isOffline ? .secondary : .primary)
+                .foregroundColor(.primary)
                 .lineLimit(1)
                 .multilineTextAlignment(.trailing)
                 .frame(width: cpuReadoutWidth, height: cpuClusterRowHeight, alignment: .trailing)
@@ -460,16 +430,8 @@ struct ContentView: View {
         .frame(height: cpuClusterRowHeight)
     }
 
-    private func onlineDomains(_ group: CPUGroup) -> [PowerManager.CPUDomain] {
-        group.domains.filter { $0.isOnline }
-    }
-
-    private func groupIsOffline(_ group: CPUGroup) -> Bool {
-        onlineDomains(group).isEmpty
-    }
-
     private func groupTarget(_ group: CPUGroup) -> Int64? {
-        let domains = onlineDomains(group)
+        let domains = group.domains
         guard let first = domains.first else { return nil }
         let firstTarget = cpuTargets[first.name] ?? first.currentMHz
         for domain in domains.dropFirst() {
@@ -480,41 +442,26 @@ struct ContentView: View {
     }
 
     private func groupIsCustom(_ group: CPUGroup) -> Bool {
-        !onlineDomains(group).isEmpty && groupTarget(group) == nil
+        !group.domains.isEmpty && groupTarget(group) == nil
     }
 
     private func groupReadout(_ group: CPUGroup) -> String {
-        if groupIsOffline(group) {
-            return group.domains.allSatisfy { $0.state == "down" } ? "Down" : "Offline"
-        }
         guard let target = groupTarget(group) else { return "Custom" }
         return target <= 0 ? "Auto" : formatGHz(target)
     }
 
     private func groupHelp(_ group: CPUGroup) -> String {
-        if groupIsOffline(group) {
-            let allDown = group.domains.allSatisfy { $0.state == "down" }
-            return "\(group.label): \(allDown ? "down" : "offline")"
-        }
         if let target = groupTarget(group) {
             return target <= 0 ? "\(group.label): Auto" : "\(group.label): \(formatGHz(target))"
         }
-        var parts = onlineDomains(group).map { domain -> String in
+        let parts = group.domains.map { domain -> String in
             let target = cpuTargets[domain.name] ?? domain.currentMHz
             return "\(domain.name) \(target <= 0 ? "Auto" : formatGHz(target))"
         }
-        parts += group.domains.filter { !$0.isOnline }.map { "\($0.name) \($0.state == "down" ? "down" : "offline")" }
         return parts.joined(separator: " / ")
     }
 
     private func domainReadout(_ domain: PowerManager.CPUDomain) -> String {
-        if !domain.isOnline {
-            switch domain.state {
-            case "offline": return "Offline"
-            case "down": return "Down"
-            default: return "Unknown"
-            }
-        }
         let target = cpuTargets[domain.name] ?? domain.currentMHz
         return target <= 0 ? "Auto" : formatGHz(target)
     }
@@ -539,7 +486,7 @@ struct ContentView: View {
     }
 
     private func groupSliderBinding(_ group: CPUGroup) -> Binding<Double> {
-        let domains = onlineDomains(group)
+        let domains = group.domains
         let referenceStates = referenceStates(for: group)
         return Binding(
             get: {
@@ -566,12 +513,11 @@ struct ContentView: View {
     private func domainSliderBinding(_ domain: PowerManager.CPUDomain) -> Binding<Double> {
         Binding(
             get: {
-                guard domain.isOnline else { return 0 }
                 let target = cpuTargets[domain.name] ?? domain.currentMHz
                 return Double(max(target, 0))
             },
             set: { newValue in
-                guard domain.isOnline, !domain.states.isEmpty else { return }
+                guard !domain.states.isEmpty else { return }
                 cpuTargets[domain.name] = snapToState(newValue, states: domain.states)
             }
         )
@@ -630,37 +576,43 @@ struct ContentView: View {
 
 #elseif arch(x86_64)
     private var intelHeaderControls: some View {
-        HStack(spacing: 4) {
-            Toggle("", isOn: Binding(
-                get: { turbo },
-                set: { setPendingTurbo($0) }
-            ))
-            .labelsHidden()
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-            .frame(width: 32, height: 18, alignment: .leading)
-            .accessibilityLabel("Turbo")
-            .disabled(isApplying)
+        HStack(spacing: 6) {
+            PillToggle(
+                title: "Turbo",
+                isOn: turbo,
+                isEnabled: !isApplying,
+                horizontalPadding: 8
+            ) {
+                setPendingTurbo(!turbo)
+            }
             .help("Enable or disable Intel Turbo Boost")
 
-            Text("Turbo")
-                .font(.system(size: 11))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
+            PillToggle(
+                title: "Disable sleep",
+                isOn: disableSleep,
+                isEnabled: !isApplying,
+                horizontalPadding: 8
+            ) {
+                setPendingDisableSleep(!disableSleep)
+            }
+            .help("Prevents system sleep, including when the lid is closed")
 
-            SleepStealthControls(
-                disableSleep: disableSleep,
-                stealth: stealth,
-                isApplying: isApplying,
-                labelFont: .system(size: 11),
-                labelGap: 4,
-                stealthWidth: 44,
-                stealthLeading: 4,
-                pushStealthRight: false,
-                onDisableSleepChange: { setPendingDisableSleep($0) },
-                onStealthToggle: { setPendingStealth(!stealth) }
-            )
+            if disableSleep {
+                PillToggle(
+                    title: "Stealth",
+                    isOn: stealth,
+                    isEnabled: !isApplying,
+                    horizontalPadding: 8
+                ) {
+                    setPendingStealth(!stealth)
+                }
+                .help("When enabled, lock the screen as soon as the lid opens")
+                .transition(.opacity.combined(with: .scale))
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: rowHeight, alignment: .leading)
+        .animation(.easeInOut(duration: 0.2), value: disableSleep)
         .help(powerError ?? "Turbo, sleep policy, and Stealth")
     }
 
@@ -730,16 +682,6 @@ struct ContentView: View {
 
 #endif
 
-    private var settingsBody: some View {
-        VStack(spacing: 8) {
-            Spacer()
-            SettingsQuitButton()
-            Spacer()
-        }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
-    }
-
     private func refreshPowerPolicy() {
         DispatchQueue.global(qos: .userInitiated).async {
             let actual = PowerManager.shared.readDisableSleep()
@@ -790,7 +732,6 @@ struct ContentView: View {
         let targetCoreParkingDisabled = coreParkingDisabled
         let coreParkingChanged = targetCoreParkingDisabled != baseCoreParkingDisabled
         let cpuChanges: [(domain: String, mhz: Int64)] = targetCoreParkingDisabled ? cpuDomains.compactMap { domain in
-            guard domain.isOnline else { return nil }
             let target = cpuTargets[domain.name] ?? domain.currentMHz
             let base = baseCPUTargets[domain.name] ?? domain.currentMHz
             return target != base ? (domain.name, target) : nil

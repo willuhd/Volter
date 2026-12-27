@@ -33,8 +33,6 @@ class PowerManager {
         let label: String
         let currentMHz: Int64
         let states: [Int64]
-        let isOnline: Bool
-        let state: String
         var id: String { name }
     }
 
@@ -148,104 +146,6 @@ class PowerManager {
         return result
     }
 
-    private struct CPUClusterInfo {
-        let logicalId: Int
-        let type: String
-        var cores: Int
-        var offline: Int
-        var running: Int
-        var waiting: Int
-    }
-
-    private func readStringProp(_ node: io_registry_entry_t, _ key: String) -> String? {
-        guard let unmanaged = IORegistryEntryCreateCFProperty(
-            node, key as CFString, kCFAllocatorDefault, 0
-        ) else { return nil }
-        let raw = unmanaged.takeRetainedValue()
-        if CFGetTypeID(raw) == CFDataGetTypeID() {
-            let data = raw as! CFData
-            let len = CFDataGetLength(data)
-            guard len > 0, let ptr = CFDataGetBytePtr(data) else { return nil }
-            var bytes: [UInt8] = []
-            for i in 0..<len {
-                let b = ptr[i]
-                if b == 0 { break }
-                bytes.append(b)
-            }
-            return String(bytes: bytes, encoding: .utf8)
-        }
-        if CFGetTypeID(raw) == CFStringGetTypeID() {
-            return raw as? String
-        }
-        return nil
-    }
-
-    private func readNumberProp(_ node: io_registry_entry_t, _ key: String) -> Int? {
-        guard let unmanaged = IORegistryEntryCreateCFProperty(
-            node, key as CFString, kCFAllocatorDefault, 0
-        ) else { return nil }
-        let raw = unmanaged.takeRetainedValue()
-        guard CFGetTypeID(raw) == CFNumberGetTypeID() else { return nil }
-        var value: Int64 = 0
-        guard CFNumberGetValue(raw as! CFNumber, .sInt64Type, &value) else { return nil }
-        return Int(value)
-    }
-
-    private func cpuClusters() -> [CPUClusterInfo] {
-        var result: [CPUClusterInfo] = []
-        let cpus = IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/cpus")
-        guard cpus != 0 else { return [] }
-        defer { IOObjectRelease(cpus) }
-        var iter: io_iterator_t = 0
-        guard IORegistryEntryGetChildIterator(cpus, kIODeviceTreePlane, &iter) == KERN_SUCCESS else { return [] }
-        defer { IOObjectRelease(iter) }
-        while true {
-            let child = IOIteratorNext(iter)
-            if child == 0 { break }
-            defer { IOObjectRelease(child) }
-            var nameBuf = [CChar](repeating: 0, count: 64)
-            let nameResult = nameBuf.withUnsafeMutableBufferPointer { buf in
-                IORegistryEntryGetName(child, buf.baseAddress!)
-            }
-            guard nameResult == KERN_SUCCESS else { continue }
-            let nodeName = String(cString: nameBuf)
-            guard nodeName.hasPrefix("cpu") else { continue }
-            guard let lid = readNumberProp(child, "logical-cluster-id"),
-                  let type = readStringProp(child, "cluster-type"),
-                  let state = readStringProp(child, "state") else { continue }
-            if let idx = result.firstIndex(where: { $0.logicalId == lid }) {
-                result[idx].cores += 1
-                if state == "offline" { result[idx].offline += 1 }
-                else if state == "running" { result[idx].running += 1 }
-                else if state == "waiting" { result[idx].waiting += 1 }
-            } else {
-                var c = CPUClusterInfo(logicalId: lid, type: type, cores: 1, offline: 0, running: 0, waiting: 0)
-                if state == "offline" { c.offline = 1 }
-                else if state == "running" { c.running = 1 }
-                else if state == "waiting" { c.waiting = 1 }
-                result.append(c)
-            }
-        }
-        result.sort { $0.logicalId < $1.logicalId }
-        return result
-    }
-
-    private func cpuDomainOnline(name: String, clusters: [CPUClusterInfo]) -> Bool? {
-        if name.hasPrefix("MCPU") {
-            let idx = Int(name.dropFirst(4)) ?? -1
-            let mClusters = clusters.filter { $0.type == "M" }
-            guard idx >= 0, idx < mClusters.count else { return nil }
-            return mClusters[idx].offline == 0
-        }
-        if name == "PCPU" || name == "ECPU" {
-            let want = name == "PCPU" ? "P" : "E"
-            let matches = clusters.filter { $0.type == want }
-            guard !matches.isEmpty else { return nil }
-            return matches.allSatisfy { $0.offline == 0 }
-        }
-        return nil
-    }
-
     private func cpuReadFixedFreq(domain: String) -> Int64? {
         let svc = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("ApplePMGR"))
         guard svc != 0 else { return nil }
@@ -282,37 +182,14 @@ class PowerManager {
     /// Read CPU domains and their current fixed-frequency values (unprivileged).
     func readCPUStatus() -> [CPUDomain] {
         let infos = cpuDomainInfos()
-        let clusters = cpuClusters()
-        let downResidencies = IOReportCPU.downResidencies()
         let hasMCPU = infos.contains { $0.name.hasPrefix("MCPU") }
         let perflevel0 = sysctlString("hw.perflevel0.name") ?? ""
         return infos.map { info in
-            let online = cpuDomainOnline(name: info.name, clusters: clusters)
-            let down = downResidencies?[info.name].map { $0 > 0 }
-            let isOnline: Bool
-            let state: String
-            if let down {
-                if down {
-                    isOnline = false
-                    state = "down"
-                } else if let online {
-                    isOnline = online
-                    state = online ? "online" : "offline"
-                } else {
-                    isOnline = false
-                    state = "unknown"
-                }
-            } else {
-                isOnline = false
-                state = "unknown"
-            }
-            return CPUDomain(
+            CPUDomain(
                 name: info.name,
                 label: cpuLabel(name: info.name, hasMCPU: hasMCPU, perflevel0: perflevel0),
                 currentMHz: cpuReadFixedFreq(domain: info.name) ?? 0,
-                states: info.states,
-                isOnline: isOnline,
-                state: state
+                states: info.states
             )
         }
     }

@@ -1,6 +1,6 @@
 //
 //  IOReportCPU.swift
-//  Volter
+//  VolterHelper
 //
 //  Reads CPU cluster DOWN residency from IOReport. Device-tree `state` can
 //  stay `waiting` while a cluster is actually in DOWN, so FixedFreq writes
