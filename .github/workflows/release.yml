@@ -34,7 +34,7 @@ jobs:
           - name: Intel
             arch: x86_64
             dmg: Volter-Intel
-            resources: "smc voltageshift VoltageShift.kext"
+            resources: "smc VoltageShift.kext"
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -112,7 +112,7 @@ jobs:
           done
 
           if [ "${{ matrix.arch }}" = "arm64" ]; then
-            for name in smc voltageshift VoltageShift.kext; do
+            for name in smc VoltageShift.kext; do
               if [ -e "$APP/Contents/Resources/$name" ]; then
                 echo "::error::unexpected Intel resource in arm64 bundle: $name"
                 exit 1

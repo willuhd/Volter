@@ -222,7 +222,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
-			shellScript = "set -euo pipefail\nRES=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\nmkdir -p \"$RES\"\nif [[ \"${ARCHS:-}\" == *x86_64* ]]; then\n  cp -R \"${SRCROOT}/IntelResources/smc\" \"$RES/\"\n  cp -R \"${SRCROOT}/IntelResources/voltageshift\" \"$RES/\"\n  cp -R \"${SRCROOT}/IntelResources/VoltageShift.kext\" \"$RES/\"\nelse\n  rm -rf \"$RES/smc\" \"$RES/voltageshift\" \"$RES/VoltageShift.kext\"\nfi\n";
+			shellScript = "set -euo pipefail\nRES=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\nmkdir -p \"$RES\"\nif [[ \"${ARCHS:-}\" == *x86_64* ]]; then\n  rm -f \"$RES/voltageshift\"\n  cp -R \"${SRCROOT}/IntelResources/smc\" \"$RES/\"\n  cp -R \"${SRCROOT}/IntelResources/VoltageShift.kext\" \"$RES/\"\nelse\n  rm -rf \"$RES/smc\" \"$RES/VoltageShift.kext\"\nfi\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
