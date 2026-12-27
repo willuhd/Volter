@@ -165,6 +165,9 @@ final class PowerPolicyController {
                 stealthEnabled = false
                 return (statusLocked(), "Clamshell monitoring is unavailable")
             }
+            if let actual = readSleepDisabled() {
+                disableSleepEnabled = actual
+            }
             guard disableSleepEnabled, readSleepDisabled() == true else {
                 stealthEnabled = false
                 return (statusLocked(), "Disable Sleep must be enabled first")

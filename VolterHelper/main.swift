@@ -349,7 +349,13 @@ func restoreAllCPUFixedFreq() -> Bool {
     for info in cpuDomainInfos() {
         let clusters = cpuClusters()
         guard let online = cpuDomainOnline(name: info.name, clusters: clusters), online else {
-            fputs("[helper] skipping \(info.name) restore: cluster offline/unknown\n", stderr)
+            let current = cpuReadFixedFreq(domain: info.name)
+            if current != 0 {
+                fputs("[helper] cannot restore \(info.name): cluster offline/unknown and FixedFreq=\(current.map(String.init) ?? "unknown")\n", stderr)
+                ok = false
+            } else {
+                fputs("[helper] skipping \(info.name) restore: cluster offline/unknown and FixedFreq=0\n", stderr)
+            }
             continue
         }
         let (success, _) = cpuSetFixedFreq(domain: info.name, mhz: 0)
@@ -432,7 +438,7 @@ func handlePlatformRequest(fd: Int32, req: ApplyRequest) {
             return
         }
         let (ok, message) = setCoreParkingDisabled(disabled)
-        if ok, let original = originalSuspendClusterPowerdown {
+        if let original = originalSuspendClusterPowerdown {
             suspendClusterPowerdownChangedByVolter = readSuspendClusterPowerdown() != original
         }
         sendResponse(fd: fd, success: ok, message: message)

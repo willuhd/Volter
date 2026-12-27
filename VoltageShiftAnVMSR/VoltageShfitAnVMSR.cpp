@@ -41,7 +41,13 @@ bool VoltageShiftAnVMSR::init (OSDictionary *dict)
 #ifdef  DEBUG
     IOLog ("VoltageShiftAnVMSR: Initializing...\n");
 #endif
-    
+
+    mClientCount = 0;
+    mErrFlag = false;
+    for (int i = 0; i <= MAXUSERS; i++) {
+        mClientPtr[i] = NULL;
+    }
+
     return(res);
 }
 
@@ -110,14 +116,21 @@ IOReturn VoltageShiftAnVMSR::newUserClient( task_t owningTask, void * securityID
     IOLog("VoltageShiftAnVMSR: is not support Apple Silicon (ARM64)\n");
     return(kIOReturnError);
 #endif
-    
+
+    if (!handler) {
+        return kIOReturnBadArgument;
+    }
+    *handler = NULL;
+
+    if (IOUserClient::clientHasPrivilege(securityID, kIOClientPrivilegeAdministrator) != kIOReturnSuccess) {
+        IOLog("VoltageShiftAnVMSR: root privileges required\n");
+        return kIOReturnNotPrivileged;
+    }
+
     IOReturn ioReturn = kIOReturnSuccess;
-    
-    
-    
     AnVMSRUserClient *client = NULL;
 
-    if (mClientCount > MAXUSERS)
+    if (mClientCount >= MAXUSERS)
     {
         IOLog("VoltageShiftAnVMSR: Client already created, not deleted\n");
 
@@ -126,35 +139,29 @@ IOReturn VoltageShiftAnVMSR::newUserClient( task_t owningTask, void * securityID
     
     client = (AnVMSRUserClient *)AnVMSRUserClient::withTask(owningTask);
     if (client == NULL) {
-        ioReturn = kIOReturnNoResources;
-
         IOLog("VoltageShiftAnVMSR::newUserClient: Can't create user client\n");
+        return kIOReturnNoResources;
     }
     
-    if (ioReturn == kIOReturnSuccess) {
-        // Start the client so it can accept requests.
-        client->attach(this);
-        if (client->start(this) == false) {
-            ioReturn = kIOReturnError;
-            IOLog("VoltageShiftAnVMSR::newUserClient: Can't start user client\n");
-        }
+    // Start the client so it can accept requests.
+    if (!client->attach(this)) {
+        client->release();
+        return kIOReturnError;
     }
-    
-    if (ioReturn != kIOReturnSuccess && client != NULL) {
-        IOLog("VoltageShiftAnVMSR: newUserClient error\n");
+    if (client->start(this) == false) {
+        IOLog("VoltageShiftAnVMSR::newUserClient: Can't start user client\n");
         client->detach(this);
         client->release();
-    } else {
-        mClientPtr[mClientCount] = client;
-        
-        *handler = client;
-        
-        client->set_Q_Size(type);
-        mClientCount++;
+        return kIOReturnError;
     }
+
+    mClientPtr[mClientCount] = client;
+    *handler = client;
+    client->set_Q_Size(type);
+    mClientCount++;
     
 #ifdef  DEBUG
-    IOLog("VoltageShiftAnVMSR: newUserClient() client = %p\n", mClientPtr[mClientCount]);
+    IOLog("VoltageShiftAnVMSR: newUserClient() client = %p\n", mClientPtr[mClientCount - 1]);
 #endif
     
     return (ioReturn);
@@ -200,7 +207,7 @@ void VoltageShiftAnVMSR::closeChild(AnVMSRUserClient *ptr)
     {
         mClientPtr[i] = mClientPtr[i+1];
     }
-    mClientPtr[mClientCount+1] = NULL;
+    mClientPtr[mClientCount] = NULL;
 }
 
 #undef  super
@@ -222,6 +229,7 @@ const AnVMSRUserClient *AnVMSRUserClient::withTask(task_t owningTask)
     }
     if (client != NULL)
 	{
+        client->mDevice = NULL;
         client->fTask = owningTask;
     }
     return (client);
@@ -275,6 +283,8 @@ bool AnVMSRUserClient::start(IOService *provider)
 		return false;
     
 	mDevice = OSDynamicCast(VoltageShiftAnVMSR, provider);
+	if (!mDevice)
+		return false;
 	mDevice->retain();
     
 	return true;
@@ -333,7 +343,10 @@ void AnVMSRUserClient::free(void)
 {
     //	logMsg("AnVMSRUserClient[%p]::free\n", this);
     
-	mDevice->release();
+	if (mDevice) {
+		mDevice->release();
+		mDevice = NULL;
+	}
 
 	super::free();
 }
@@ -351,7 +364,7 @@ void AnVMSRUserClient::stop(IOService *provider)
 // available to be called
 IOExternalMethod * AnVMSRUserClient::getTargetAndMethodForIndex(IOService **target, UInt32 index)
 {
-	static const IOExternalMethod methodDescs[3] = {
+	static const IOExternalMethod methodDescs[2] = {
 		{ NULL, (IOMethod) &AnVMSRUserClient::actionMethodRDMSR, kIOUCStructIStructO,
             kIOUCVariableStructureSize, kIOUCVariableStructureSize },
 		{ NULL, (IOMethod) &AnVMSRUserClient::actionMethodWRMSR, kIOUCStructIStructO,
@@ -359,7 +372,7 @@ IOExternalMethod * AnVMSRUserClient::getTargetAndMethodForIndex(IOService **targ
 	};
     
 	*target = this;
-	if (index < 3)
+	if (index < 2)
 		return (IOExternalMethod *) (methodDescs + index);
 
     return NULL;
@@ -368,20 +381,17 @@ IOExternalMethod * AnVMSRUserClient::getTargetAndMethodForIndex(IOService **targ
 IOReturn AnVMSRUserClient::actionMethodRDMSR(UInt32 *dataIn, UInt32 *dataOut, IOByteCount inputSize,
                                            IOByteCount *outputSize)
 {
-    inout * msrdata = (inout *)dataIn;
-    inout * msroutdata = (inout *)dataOut;
-    
-    
-    
-
 #ifdef  DEBUG
     IOLog("AnVMSR RDMSR called\n");
 #endif
-    
-    if (!dataIn)
+
+    if (!dataIn || inputSize < sizeof(inout) || !dataOut || !outputSize || *outputSize < sizeof(inout))
     {
-        return kIOReturnUnsupported;
+        return kIOReturnBadArgument;
     }
+
+    inout * msrdata = (inout *)dataIn;
+    inout * msroutdata = (inout *)dataOut;
 
 	//logMsg("AnVMSRUserClient[%p]::actionMethod(%ld, %ld)\n", this, inputSize, *outputSize);
     
@@ -391,11 +401,6 @@ IOReturn AnVMSRUserClient::actionMethodRDMSR(UInt32 *dataIn, UInt32 *dataOut, IO
     IOLog("AnVMSR: RDMSR %X : 0x%llX\n", msrdata->msr, msrdata->param);
 #endif
 
-    if (!dataOut)
-    {
-        return kIOReturnUnsupported;
-    }
-
     msroutdata->param = msrdata->param;
 
     return kIOReturnSuccess;
@@ -404,16 +409,16 @@ IOReturn AnVMSRUserClient::actionMethodRDMSR(UInt32 *dataIn, UInt32 *dataOut, IO
 IOReturn AnVMSRUserClient::actionMethodWRMSR(UInt32 *dataIn, UInt32 *dataOut, IOByteCount inputSize,
                                              IOByteCount *outputSize)
 {
-    inout * msrdata = (inout *)dataIn;
-
 #ifdef  DEBUG
     IOLog("VoltageShiftAnVMSR WRMSR called\n");
 #endif
 
-    if (!dataIn)
+    if (!dataIn || inputSize < sizeof(inout))
     {
-        return kIOReturnUnsupported;
+        return kIOReturnBadArgument;
     }
+
+    inout * msrdata = (inout *)dataIn;
 
 	//logMsg("AnVMSRUserClient[%p]::actionMethod(%ld, %ld)\n", this, inputSize, *outputSize);
 
@@ -429,22 +434,11 @@ IOReturn AnVMSRUserClient::actionMethodWRMSR(UInt32 *dataIn, UInt32 *dataOut, IO
 IOReturn AnVMSRUserClient::clientMemoryForType(UInt32 type, IOOptionBits *options,
                                                   IOMemoryDescriptor **memory)
 {
-	IOBufferMemoryDescriptor *memDesc;
-	char *msgBuffer;
-
-    *options = 0;
-	*memory = NULL;
-    
-    memDesc = IOBufferMemoryDescriptor::withOptions(kIOMemoryKernelUserShared, mDevice->mPrefPanelMemoryBufSize);
-
-    if (!memDesc)
-    {
-        return kIOReturnUnsupported;
+    if (options) {
+        *options = 0;
     }
-
-    msgBuffer = (char *) memDesc->getBytesNoCopy();
-    bcopy(mDevice->mPrefPanelMemoryBuf, msgBuffer, mDevice->mPrefPanelMemoryBufSize);
-    *memory = memDesc; // automatically released after memory is mapped into task
-
-    return(kIOReturnSuccess);
+    if (memory) {
+        *memory = NULL;
+    }
+    return kIOReturnUnsupported;
 }

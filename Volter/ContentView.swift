@@ -484,7 +484,9 @@ struct ContentView: View {
     }
 
     private func groupReadout(_ group: CPUGroup) -> String {
-        if groupIsOffline(group) { return "Offline" }
+        if groupIsOffline(group) {
+            return group.domains.allSatisfy { $0.state == "down" } ? "Down" : "Offline"
+        }
         guard let target = groupTarget(group) else { return "Custom" }
         return target <= 0 ? "Auto" : formatGHz(target)
     }
