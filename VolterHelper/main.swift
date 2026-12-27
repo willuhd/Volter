@@ -308,6 +308,15 @@ func cpuSetFixedFreq(domain: String, mhz: Int64) -> (Bool, String) {
     guard online else {
         return (false, "\(domain) cluster is offline; refusing to write")
     }
+    guard let down = IOReportCPU.isDomainDown(domain) else {
+        return (false, "\(domain) IOReport state unknown; refusing to write")
+    }
+    guard !down else {
+        return (false, "\(domain) cluster is in DOWN; refusing to write")
+    }
+    guard readSuspendClusterPowerdown() == 1 else {
+        return (false, "core parking was re-enabled; refusing to write \(domain) FixedFreq")
+    }
     let svc = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("ApplePMGR"))
     guard svc != 0 else { return (false, "no ApplePMGR service") }
     defer { IOObjectRelease(svc) }
@@ -396,11 +405,20 @@ func handleSpecialArguments() {
         let suspend = readSuspendClusterPowerdown()
         print("suspend_cluster_powerdown=\(suspend.map(String.init) ?? "unknown") coreParkingDisabled=\(suspend == 1)")
         let clusters = cpuClusters()
+        let downResidencies = IOReportCPU.downResidencies()
         for info in cpuDomainInfos() {
             let current = cpuReadFixedFreq(domain: info.name) ?? 0
             let states = info.states.map(String.init).joined(separator: ",")
             let online = cpuDomainOnline(name: info.name, clusters: clusters)
-            let state = online == nil ? "unknown" : (online! ? "online" : "offline")
+            let down = downResidencies?[info.name].map { $0 > 0 }
+            let state: String
+            if down == true {
+                state = "down"
+            } else if let online {
+                state = online ? "online" : "offline"
+            } else {
+                state = "unknown"
+            }
             print("\(info.name) current=\(current) state=\(state) states=[\(states)]")
         }
         exit(0)

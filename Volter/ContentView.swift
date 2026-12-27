@@ -490,7 +490,10 @@ struct ContentView: View {
     }
 
     private func groupHelp(_ group: CPUGroup) -> String {
-        if groupIsOffline(group) { return "\(group.label): offline" }
+        if groupIsOffline(group) {
+            let allDown = group.domains.allSatisfy { $0.state == "down" }
+            return "\(group.label): \(allDown ? "down" : "offline")"
+        }
         if let target = groupTarget(group) {
             return target <= 0 ? "\(group.label): Auto" : "\(group.label): \(formatGHz(target))"
         }
@@ -498,13 +501,17 @@ struct ContentView: View {
             let target = cpuTargets[domain.name] ?? domain.currentMHz
             return "\(domain.name) \(target <= 0 ? "Auto" : formatGHz(target))"
         }
-        parts += group.domains.filter { !$0.isOnline }.map { "\($0.name) offline" }
+        parts += group.domains.filter { !$0.isOnline }.map { "\($0.name) \($0.state == "down" ? "down" : "offline")" }
         return parts.joined(separator: " / ")
     }
 
     private func domainReadout(_ domain: PowerManager.CPUDomain) -> String {
         if !domain.isOnline {
-            return domain.state == "offline" ? "Offline" : "Unknown"
+            switch domain.state {
+            case "offline": return "Offline"
+            case "down": return "Down"
+            default: return "Unknown"
+            }
         }
         let target = cpuTargets[domain.name] ?? domain.currentMHz
         return target <= 0 ? "Auto" : formatGHz(target)

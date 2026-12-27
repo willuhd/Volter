@@ -283,17 +283,35 @@ class PowerManager {
     func readCPUStatus() -> [CPUDomain] {
         let infos = cpuDomainInfos()
         let clusters = cpuClusters()
+        let downResidencies = IOReportCPU.downResidencies()
         let hasMCPU = infos.contains { $0.name.hasPrefix("MCPU") }
         let perflevel0 = sysctlString("hw.perflevel0.name") ?? ""
         return infos.map { info in
             let online = cpuDomainOnline(name: info.name, clusters: clusters)
-            let state = online == nil ? "unknown" : (online! ? "online" : "offline")
+            let down = downResidencies?[info.name].map { $0 > 0 }
+            let isOnline: Bool
+            let state: String
+            if let down {
+                if down {
+                    isOnline = false
+                    state = "down"
+                } else if let online {
+                    isOnline = online
+                    state = online ? "online" : "offline"
+                } else {
+                    isOnline = false
+                    state = "unknown"
+                }
+            } else {
+                isOnline = false
+                state = "unknown"
+            }
             return CPUDomain(
                 name: info.name,
                 label: cpuLabel(name: info.name, hasMCPU: hasMCPU, perflevel0: perflevel0),
                 currentMHz: cpuReadFixedFreq(domain: info.name) ?? 0,
                 states: info.states,
-                isOnline: online ?? false,
+                isOnline: isOnline,
                 state: state
             )
         }

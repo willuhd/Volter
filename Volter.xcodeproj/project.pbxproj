@@ -59,6 +59,11 @@
 			path = VolterHelper;
 			sourceTree = "<group>";
 		};
+		BEA0E88A2FF9419B00C5C4A7 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -84,6 +89,7 @@
 			children = (
 				BEA0E87D2FF9419800C5C4A7 /* Volter */,
 				BEA915CA303729DF00AFCA7C /* VolterHelper */,
+				BEA0E88A2FF9419B00C5C4A7 /* Shared */,
 				7BB6F46CCEDFDE5BF56F2FCE /* IntelResources */,
 				BEA0E87C2FF9419800C5C4A7 /* Products */,
 			);
@@ -118,6 +124,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				BEA0E87D2FF9419800C5C4A7 /* Volter */,
+				BEA0E88A2FF9419B00C5C4A7 /* Shared */,
 			);
 			name = Volter;
 			packageProductDependencies = (
@@ -140,6 +147,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				BEA915CA303729DF00AFCA7C /* VolterHelper */,
+				BEA0E88A2FF9419B00C5C4A7 /* Shared */,
 			);
 			name = VolterHelper;
 			packageProductDependencies = (
@@ -389,6 +397,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.7;
+				"OTHER_LDFLAGS[sdk=macosx*]" = "$(inherited) -lIOReport";
 				MARKETING_VERSION = "0.$(VOLTER_VERSION_MINOR)";
 				ONLY_ACTIVE_ARCH = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = com.willuhd.Volter;
@@ -434,6 +443,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.7;
+				"OTHER_LDFLAGS[sdk=macosx*]" = "$(inherited) -lIOReport";
 				MARKETING_VERSION = "0.$(VOLTER_VERSION_MINOR)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.willuhd.Volter;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -458,6 +468,7 @@
 				DEVELOPMENT_TEAM = 42FUNX75XP;
 				ENABLE_HARDENED_RUNTIME = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.7;
+				"OTHER_LDFLAGS[sdk=macosx*]" = "$(inherited) -lIOReport";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
@@ -474,6 +485,7 @@
 				DEVELOPMENT_TEAM = 42FUNX75XP;
 				ENABLE_HARDENED_RUNTIME = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.7;
+				"OTHER_LDFLAGS[sdk=macosx*]" = "$(inherited) -lIOReport";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
