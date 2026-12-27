@@ -965,12 +965,17 @@ func handleClient(fd: Int32, req: ApplyRequest) {
 // MARK: - Main
 
 func printUsage() {
-    fputs("Usage: VolterHelper --daemon --ppid <pid> --socket <path> --token <token>\n", stderr)
+    fputs("Usage: VolterHelper --daemon --ppid <pid> --socket <path> (--token <token> | --token-file <path>) --uid <uid> --gid <gid>\n", stderr)
 }
 
 var socketPath: String?
 var ppid: Int32 = 0
 var token: String?
+var tokenFile: String?
+var expectedUID: uid_t = 0
+var expectedGID: gid_t = 0
+var hasUID = false
+var hasGID = false
 
 var idx = 1
 while idx < CommandLine.arguments.count {
@@ -983,6 +988,18 @@ while idx < CommandLine.arguments.count {
         idx += 1; if idx < CommandLine.arguments.count { socketPath = CommandLine.arguments[idx] }
     case "--token":
         idx += 1; if idx < CommandLine.arguments.count { token = CommandLine.arguments[idx] }
+    case "--token-file":
+        idx += 1; if idx < CommandLine.arguments.count { tokenFile = CommandLine.arguments[idx] }
+    case "--uid":
+        idx += 1; if idx < CommandLine.arguments.count, let value = UInt32(CommandLine.arguments[idx]) {
+            expectedUID = uid_t(value)
+            hasUID = true
+        }
+    case "--gid":
+        idx += 1; if idx < CommandLine.arguments.count, let value = UInt32(CommandLine.arguments[idx]) {
+            expectedGID = gid_t(value)
+            hasGID = true
+        }
     default: break
     }
     idx += 1
@@ -990,34 +1007,79 @@ while idx < CommandLine.arguments.count {
 
 handleSpecialArguments()
 
-guard let sockPath = socketPath, !sockPath.isEmpty, let expectedToken = token, !expectedToken.isEmpty else {
+guard let sockPath = socketPath, !sockPath.isEmpty, hasUID, hasGID else {
     printUsage()
     exit(1)
 }
 if ppid == 0 { ppid = getppid() }
+
+let sockDir = (sockPath as NSString).deletingLastPathComponent
+let expectedToken: String
+if let tokenFile {
+    let tokenDir = (tokenFile as NSString).deletingLastPathComponent
+    guard tokenDir == sockDir else {
+        fputs("[helper] token file must be in socket directory\n", stderr)
+        exit(1)
+    }
+    var tokenStat = stat()
+    guard lstat(tokenFile, &tokenStat) == 0,
+          (tokenStat.st_mode & S_IFMT) == S_IFREG,
+          tokenStat.st_uid == expectedUID,
+          (tokenStat.st_mode & 0o777) == 0o600 else {
+        fputs("[helper] token file has unexpected owner, type, or permissions\n", stderr)
+        exit(1)
+    }
+    guard let contents = try? String(contentsOfFile: tokenFile, encoding: .utf8) else {
+        fputs("[helper] could not read token file\n", stderr)
+        exit(1)
+    }
+    expectedToken = contents.trimmingCharacters(in: .whitespacesAndNewlines)
+    unlink(tokenFile)
+} else {
+    expectedToken = token ?? ""
+}
+guard !expectedToken.isEmpty else {
+    printUsage()
+    exit(1)
+}
 
 var globalSocketPathForCleanup = sockPath
 func cleanupAndExit(_ code: Int32) -> Never {
     platformCleanup()
     powerPolicy.cleanup()
     unlink(globalSocketPathForCleanup)
-    let dir = (globalSocketPathForCleanup as NSString).deletingLastPathComponent
-    if dir.contains("volter-") {
-        rmdir(dir)
-    }
     exit(code)
 }
 
 signal(SIGTERM, SIG_IGN)
 signal(SIGINT, SIG_IGN)
 
-let sockDir = (sockPath as NSString).deletingLastPathComponent
-if sockDir != "/tmp" {
+var sockDirStat = stat()
+if lstat(sockDir, &sockDirStat) == 0 {
+    guard (sockDirStat.st_mode & S_IFMT) == S_IFDIR,
+          sockDirStat.st_uid == expectedUID,
+          (sockDirStat.st_mode & 0o777) == 0o700 else {
+        fputs("[helper] socket directory has unexpected owner or permissions: \(sockDir)\n", stderr)
+        exit(1)
+    }
+} else {
     do {
-        try FileManager.default.createDirectory(atPath: sockDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
-        chmod(sockDir, 0o755)
+        try FileManager.default.createDirectory(atPath: sockDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     } catch {
         fputs("[helper] mkdir sockDir failed \(error)\n", stderr)
+        exit(1)
+    }
+    if chmod(sockDir, 0o700) != 0 {
+        perror("chmod sockDir")
+        exit(1)
+    }
+    if geteuid() == 0 {
+        if chown(sockDir, expectedUID, expectedGID) != 0 {
+            perror("chown sockDir")
+            exit(1)
+        }
+    } else if geteuid() != expectedUID {
+        fputs("[helper] cannot chown socket directory as non-root\n", stderr)
         exit(1)
     }
 }
@@ -1053,10 +1115,21 @@ let bindRet = withUnsafePointer(to: &addr) { ptr in
     }
 }
 if bindRet != 0 { perror("bind"); close(listenFD); exit(1) }
-if chmod(sockPath, 0o666) != 0 { perror("chmod") }
+if geteuid() == 0 {
+    if chown(sockPath, expectedUID, expectedGID) != 0 {
+        perror("chown")
+        close(listenFD)
+        exit(1)
+    }
+} else if geteuid() != expectedUID {
+    fputs("[helper] cannot chown socket as non-root\n", stderr)
+    close(listenFD)
+    exit(1)
+}
+if chmod(sockPath, 0o600) != 0 { perror("chmod"); close(listenFD); exit(1) }
 if listen(listenFD, 5) != 0 { perror("listen"); close(listenFD); exit(1) }
 
-fputs("[helper] listening on \(sockPath) ppid=\(ppid) token=\(expectedToken.prefix(6))***\n", stderr)
+fputs("[helper] listening on \(sockPath) ppid=\(ppid) token=***\n", stderr)
 
 let clamshellResult = clamshellObserver.start()
 powerPolicy.setClamshellObserverAvailable(clamshellResult == KERN_SUCCESS)
@@ -1085,10 +1158,15 @@ while true {
     }
     var uid: uid_t = 0
     var gid: gid_t = 0
-    if getpeereid(clientFD, &uid, &gid) == 0 {
-        if uid != getuid() && uid != 0 {
-            fputs("[helper] peer uid=\(uid) gid=\(gid) (expected Volter user)\n", stderr)
-        }
+    if getpeereid(clientFD, &uid, &gid) != 0 {
+        fputs("[helper] getpeereid failed\n", stderr)
+        close(clientFD)
+        continue
+    }
+    if uid != expectedUID && uid != 0 {
+        fputs("[helper] rejecting peer uid=\(uid) gid=\(gid)\n", stderr)
+        close(clientFD)
+        continue
     }
     var tv = timeval(tv_sec: 10, tv_usec: 0)
     setsockopt(clientFD, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
