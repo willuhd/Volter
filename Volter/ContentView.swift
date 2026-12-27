@@ -316,7 +316,7 @@ struct ContentView: View {
             Color.clear
                 .frame(width: powerLabelWidth - switchColumnWidth, height: controlHeight)
 
-            Text("Disable Core Parking")
+            Text("Disable core parking")
                 .font(.body)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
