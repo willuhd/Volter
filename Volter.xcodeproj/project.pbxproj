@@ -43,6 +43,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		7BB6F46CCEDFDE5BF56F2FCE /* IntelResources */ = {isa = PBXFileReference; lastKnownFileType = folder; path = IntelResources; sourceTree = "<group>"; };
 		BEA0E87B2FF9419800C5C4A7 /* Volter.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Volter.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BEA915C9303729DF00AFCA7C /* VolterHelper */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = VolterHelper; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -56,6 +57,11 @@
 		BEA915CA303729DF00AFCA7C /* VolterHelper */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = VolterHelper;
+			sourceTree = "<group>";
+		};
+		BEA0E88A2FF9419B00C5C4A7 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -83,6 +89,8 @@
 			children = (
 				BEA0E87D2FF9419800C5C4A7 /* Volter */,
 				BEA915CA303729DF00AFCA7C /* VolterHelper */,
+				BEA0E88A2FF9419B00C5C4A7 /* Shared */,
+				7BB6F46CCEDFDE5BF56F2FCE /* IntelResources */,
 				BEA0E87C2FF9419800C5C4A7 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -107,6 +115,7 @@
 				BEA0E8782FF9419700C5C4A7 /* Frameworks */,
 				BEA0E8792FF9419700C5C4A7 /* Resources */,
 				BEA915D230372D1300AFCA7C /* CopyFiles */,
+				0DFA75717F9F89EEC0257009 /* Intel Resources */,
 			);
 			buildRules = (
 			);
@@ -115,6 +124,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				BEA0E87D2FF9419800C5C4A7 /* Volter */,
+				BEA0E88A2FF9419B00C5C4A7 /* Shared */,
 			);
 			name = Volter;
 			packageProductDependencies = (
@@ -137,6 +147,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				BEA915CA303729DF00AFCA7C /* VolterHelper */,
+				BEA0E88A2FF9419B00C5C4A7 /* Shared */,
 			);
 			name = VolterHelper;
 			packageProductDependencies = (
@@ -192,6 +203,28 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		0DFA75717F9F89EEC0257009 /* Intel Resources */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			name = "Intel Resources";
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "set -euo pipefail\nRES=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\nmkdir -p \"$RES\"\nif [[ \"${ARCHS:-}\" == *x86_64* ]]; then\n  rm -f \"$RES/voltageshift\"\n  cp -R \"${SRCROOT}/IntelResources/smc\" \"$RES/\"\n  cp -R \"${SRCROOT}/IntelResources/VoltageShift.kext\" \"$RES/\"\nelse\n  rm -rf \"$RES/smc\" \"$RES/VoltageShift.kext\"\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		BEA0E8772FF9419700C5C4A7 /* Sources */ = {
@@ -278,6 +311,7 @@
 				ONLY_ACTIVE_ARCH = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				VOLTER_VERSION_MINOR = 1;
 			};
 			name = Debug;
 		};
@@ -332,6 +366,7 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
+				VOLTER_VERSION_MINOR = 1;
 			};
 			name = Release;
 		};
@@ -346,6 +381,7 @@
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -361,7 +397,9 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.7;
-				MARKETING_VERSION = 1.0;
+				"OTHER_LDFLAGS[sdk=macosx*]" = "$(inherited) -lIOReport";
+				MARKETING_VERSION = "0.$(VOLTER_VERSION_MINOR)";
+				ONLY_ACTIVE_ARCH = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = com.willuhd.Volter;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -389,6 +427,7 @@
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -404,7 +443,8 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.7;
-				MARKETING_VERSION = 1.0;
+				"OTHER_LDFLAGS[sdk=macosx*]" = "$(inherited) -lIOReport";
+				MARKETING_VERSION = "0.$(VOLTER_VERSION_MINOR)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.willuhd.Volter;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -428,6 +468,7 @@
 				DEVELOPMENT_TEAM = 42FUNX75XP;
 				ENABLE_HARDENED_RUNTIME = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.7;
+				"OTHER_LDFLAGS[sdk=macosx*]" = "$(inherited) -lIOReport";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
@@ -444,6 +485,7 @@
 				DEVELOPMENT_TEAM = 42FUNX75XP;
 				ENABLE_HARDENED_RUNTIME = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.7;
+				"OTHER_LDFLAGS[sdk=macosx*]" = "$(inherited) -lIOReport";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;

@@ -8,21 +8,33 @@ name: Release DMG
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: "Version string used in the DMG filename"
+      minor:
+        description: "Minor version x for 0.x"
         required: true
-        default: "1.0"
+        default: "1"
 
-# This job only reads the repository and uploads a build artifact.
+# This workflow only reads the repository and uploads build artifacts.
 permissions:
   contents: read
 
 jobs:
   dmg:
-    name: Build Volter.dmg
+    name: Build ${{ matrix.name }} DMG
     # macos-26 is the arm64 image and carries Xcode 26 with the macOS 26 SDK.
     # Standard GitHub-hosted runners are free for public repositories.
     runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Apple Silicon
+            arch: arm64
+            dmg: Volter
+            resources: ""
+          - name: Intel
+            arch: x86_64
+            dmg: Volter-Intel
+            resources: "smc VoltageShift.kext"
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -48,28 +60,26 @@ jobs:
           # is an ad-hoc signature -- no certificate involved, so there is
           # nothing that can expire or be revoked.
           #
-          # The Volter scheme builds the app target, which in turn builds
-          # VolterHelper and copies it into Contents/Resources.
-          #
-          # ARCHS is deliberately universal so the one DMG serves both Intel and
-          # Apple Silicon. Drop to ARCHS="arm64" for an Apple-Silicon-only,
-          # roughly half-length build.
+          # The Volter scheme builds the app target, which builds VolterHelper
+          # and copies it into Contents/Resources. The Intel resources are
+          # copied by the target's Intel Resources build phase only when
+          # ARCHS contains x86_64.
           xcodebuild \
             -project Volter.xcodeproj \
             -scheme Volter \
             -configuration Release \
             -derivedDataPath build \
-            ARCHS="arm64 x86_64" \
+            ARCHS="${{ matrix.arch }}" \
             ONLY_ACTIVE_ARCH=NO \
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="-" \
             CODE_SIGNING_ALLOWED=YES \
             CODE_SIGNING_REQUIRED=YES \
             DEVELOPMENT_TEAM= \
-            MARKETING_VERSION="${{ inputs.version }}" \
+            VOLTER_VERSION_MINOR="${{ inputs.minor }}" \
             build
 
-      - name: Ad-hoc sign the app bundle and its helper
+      - name: Ad-hoc sign the app bundle and its contents
         run: |
           set -euo pipefail
           APP="$(find build -maxdepth 4 -name Volter.app -type d -print -quit)"
@@ -80,22 +90,36 @@ jobs:
           echo "APP=$APP" >> "$GITHUB_ENV"
           echo "app bundle: $APP"
 
-          # The helper lives in Contents/Resources, which is a non-standard code
-          # location: codesign --deep does not reliably traverse it. So sign the
-          # helper explicitly first, then the app -- that order means the app's
-          # resource seal covers the helper's final bytes.
+          # Contents/Resources is a non-standard code location: codesign --deep
+          # does not reliably traverse it. So sign each bundled executable
+          # explicitly, innermost first, then seal the bundle itself (no
+          # --deep) -- that order means the app's resource seal covers the
+          # final bytes of everything inside it.
           HELPER="$APP/Contents/Resources/VolterHelper"
           if [ ! -f "$HELPER" ]; then
             echo "::error::VolterHelper missing from Contents/Resources"
             exit 1
           fi
-
-          # Xcode's linker-level ad-hoc signature is enough for the kernel to
-          # execute a binary, but it does not seal the bundle's resources.
-          # Gatekeeper treats an unsealed bundle as tampered with and reports
-          # "is damaged and can't be opened", which on Apple Silicon has no
-          # approval path at all.
           codesign --force --options runtime --timestamp=none --sign - "$HELPER"
+
+          for name in ${{ matrix.resources }}; do
+            RES_PATH="$APP/Contents/Resources/$name"
+            if [ ! -e "$RES_PATH" ]; then
+              echo "::error::expected bundle content missing: $RES_PATH"
+              exit 1
+            fi
+            codesign --force --options runtime --timestamp=none --sign - "$RES_PATH"
+          done
+
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            for name in smc VoltageShift.kext; do
+              if [ -e "$APP/Contents/Resources/$name" ]; then
+                echo "::error::unexpected Intel resource in arm64 bundle: $name"
+                exit 1
+              fi
+            done
+          fi
+
           codesign --force --options runtime --timestamp=none --sign - "$APP"
           codesign --verify --strict --verbose=2 "$HELPER"
           codesign --verify --strict --verbose=2 "$APP"
@@ -110,16 +134,17 @@ jobs:
       - name: Build DMG
         run: |
           set -euo pipefail
-          .github/release/make-dmg.sh "$APP" "Volter-${{ inputs.version }}.dmg"
+          VERSION="0.${{ inputs.minor }}"
+          .github/release/make-dmg.sh "$APP" "${{ matrix.dmg }}-$VERSION.dmg"
 
           echo "--- image ---"
-          hdiutil imageinfo "Volter-${{ inputs.version }}.dmg" \
+          hdiutil imageinfo "${{ matrix.dmg }}-$VERSION.dmg" \
             | grep -E "Format Description|Class Name|Total Bytes" || true
 
       - name: Upload DMG
         uses: actions/upload-artifact@v7
         with:
-          path: Volter-*.dmg
+          path: ${{ matrix.dmg }}-*.dmg
           # Upload without wrapping it in a zip so the artifact downloads as a
           # plain .dmg. With archive: false only one file may be uploaded, and
           # the artifact takes the file's name -- `name` is ignored.
