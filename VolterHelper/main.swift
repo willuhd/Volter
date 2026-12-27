@@ -375,7 +375,21 @@ func setCoreParkingDisabled(_ disabled: Bool) -> (Bool, String) {
         return (true, "core parking disabled")
     }
     if readSuspendClusterPowerdown() == 0 {
-        return (true, "core parking already enabled")
+        let pinned = cpuDomainInfos().filter { (cpuReadFixedFreq(domain: $0.name) ?? 0) != 0 }
+        if pinned.isEmpty {
+            return (true, "core parking already enabled")
+        }
+        fputs("[helper] core parking already enabled but FixedFreq remains set for \(pinned.map { $0.name }.joined(separator: ",")); temporarily disabling core parking to restore\n", stderr)
+        guard setSuspendClusterPowerdown(1) else {
+            return (false, "core parking already enabled but FixedFreq pins remain; could not disable core parking to restore")
+        }
+        guard restoreAllCPUFixedFreq() else {
+            return (false, "could not restore CPU frequency; core parking left disabled")
+        }
+        guard setSuspendClusterPowerdown(0) else {
+            return (false, "could not re-enable core parking")
+        }
+        return (true, "core parking enabled and CPU frequency restored")
     }
     guard restoreAllCPUFixedFreq() else {
         return (false, "could not restore CPU frequency; core parking left disabled")

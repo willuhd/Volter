@@ -31,9 +31,9 @@ enum ScreenLock {
         guard let handle = dlopen(path, RTLD_NOW) else { return false }
         defer { dlclose(handle) }
         guard let sym = dlsym(handle, "SACLockScreenImmediate") else { return false }
-        typealias LockFn = @convention(c) () -> Int32
+        typealias LockFn = @convention(c) () -> Void
         let fn = unsafeBitCast(sym, to: LockFn.self)
-        _ = fn()
+        fn()
         return true
     }
 
